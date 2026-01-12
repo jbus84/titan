@@ -1,0 +1,10 @@
+[project]
+name = "goldrush"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "databento>=0.68.2",
+    "polars>=1.37.0",
+]
