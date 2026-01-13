@@ -1,4 +1,3 @@
-
 # Python-generated files
 __pycache__/
 *.py[oc]
@@ -11,8 +10,8 @@ wheels/
 .venv
 venv/
 
-# Data
-data/
+# Data files (not code)
+/data/
 *.parquet
 *.dbn.zst
 
