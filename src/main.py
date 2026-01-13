@@ -1,7 +1,7 @@
 
 import polars as pl
 import time
-from src.signal import SignalEngine
+from src.dtw_signal import SignalEngine
 from src.bot import TradeExecutor
 import os
 
