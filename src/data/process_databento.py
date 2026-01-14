@@ -82,11 +82,13 @@ def process_databento_files():
         df = df[~df['symbol'].str.contains('-')]
         print(f"  filtered spreads: {original_len} -> {len(df)}")
         
-        # 1b. Filter by Price Sanity (Gold should never be < $1000/oz)
-        # Some spread contracts may slip through if symbol doesn't contain '-'
+        # 1b. Filter by Price Sanity - per-metal thresholds
+        # Gold: >$1000/oz, Silver: >$10/oz, Copper: >$1/lb
+        price_thresholds = {"gold": 1000, "silver": 10, "copper": 1}
+        threshold = price_thresholds.get(name, 0)
         pre_price_filter = len(df)
-        df = df[df['close'] > 1000]
-        print(f"  price sanity filter (>1000): {pre_price_filter} -> {len(df)}")
+        df = df[df['close'] > threshold]
+        print(f"  price sanity filter (>{threshold}): {pre_price_filter} -> {len(df)}")
         
         # 2. Parse Expiry
         # We need to sort by expiry date to find "Front"
