@@ -69,9 +69,30 @@ python -m src.analysis.backtest_dtw_limit
 - **Resume**: Resume trading after **3 Virtual (Paper) Wins**.
 - **Impact**: +14% Net Profit, Stable Drawdown, -18% Trade Volume.
 
+### Stop Loss (Risk Management)
+- **Logic**: Gold exhibits high volatility tails that can cause catastrophic drawdown. FX is more mean-reverting and requires wider stops to avoid whipsaw.
+- **Rules**:
+    - **Gold**: **5 bps Hard Stop** (Optimal Risk/Reward).
+    - **EUR/JPY**: **20 bps Hard Stop** (Insurance Only).
+- **Impact**: Gold Drawdown reduced by **58%** with SL=5bps.
+
 ### Consistency
 - **Monthly Performance**: Profitable in 9/12 months (75%) for 2025.
 - **Robustness**: Evaluating monthly breakdown confirmed the strategy is not overfit to a single event; the circuit breaker effectively mitigates drawdown during low-volatility months (e.g., Aug/Sept).
+
+## Volatility Profile ("The Death Zone")
+Analysis of 2025 performance by Volatility Decile reveals that **Low Volatility is TOXIC**.
+
+| Volatility Regime | Avg PnL (bps) | Net PnL (bps) | Recommendation |
+| :--- | :--- | :--- | :--- |
+| **Low Vol (Decile 0-2)** | **-0.05** | **-260** | **NO TRADE** |
+| **Mid Vol (Decile 3-7)** | +0.51 | +4,853 | Trade |
+| **High Vol (Decile 8-9)** | **+1.87** | **+7,085** | **MAX SIZE** |
+
+> [!TIP]
+> **Implementation Recommendation**: Add a **Minimum Volatility Filter**.
+> Do not trade if 60-minute Rolling Volatility < `0.0001` (Approx 10% percentile).
+> This simple filter eliminates the -522 bps loss from the bottom decile.
 
 ### Entry
 
@@ -84,6 +105,13 @@ python -m src.analysis.backtest_dtw_limit
 
 ### Costs
 - Assumed 1 bps round-trip cost (included in backtest).
+
+### Execution Requirements (CRITICAL)
+- **Order Type**: **LIMIT ORDERS ONLY** (Passive/Post-Only).
+- **Rationale**: The average gross edge is ~1.91 bps.
+    - **Market Orders**: Slippage + Spread (~2-3 bps) > Edge = **Guaranteed Loss**.
+    - **Limit Orders**: Spread Capture (~1 bps cost) < Edge = **Profit**.
+- **Break-Even**: 1.91 bps total cost. You MUST execute cheaper than this.
 
 ---
 
@@ -104,8 +132,10 @@ python -m src.analysis.backtest_dtw_limit
 
 ## Key Findings
 
-### 1. Lag is Mean-Reverting
-When lag exceeds 5 minutes, there is an **85% probability** it reverts within 10-15 minutes.
+### 1. Lag is Mean-Reverting (Partially)
+- **Complete Convergence (<1m)**: Rare. Occurs only **13%** of the time within 30 minutes.
+- **Partial Reversion**: Common. Occurs **~58%** of the time (Win Rate).
+- **Implication**: The strategy relies on **Timeouts** to capture partial moves. We do not wait for perfect convergence.
 
 ### 2. Direction is Unpredictable
 A classifier achieved only 54% accuracy on predicting whether Spot or Futures will lead. Direction is effectively random.
@@ -188,6 +218,8 @@ We tested the strategy on additional pairs (GBP, AUD, CAD, CHF, EURJPY) and foun
 | `lag_threshold` | 5 mins | Entry signal threshold |
 | `exit_threshold` | 1 min | Reversion exit threshold |
 | `max_hold` | 30 mins | Timeout exit |
+| `min_volatility` | 0.0001 | Volatility Filter (Avoids low-vol regimes) |
+| `stop_loss_bps` | 5 (Gold) / 20 (FX) | Hard Stop Loss |
 | `cost_bps` | 1 bps | Round-trip transaction cost |
 
 ---

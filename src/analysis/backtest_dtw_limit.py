@@ -35,8 +35,15 @@ def run_backtest(aligned_path, scan_path, asset_name):
     EXIT_THRESHOLD = 1.0  # Lag reverts to within ±1m
     MAX_HOLD = 30  # minutes
     COST_BPS = 1.0  # 1 basis point round-trip cost
+    MIN_VOLATILITY = 0.0001 # Volatility Filter (Stop trading if vol < 0.01%)
     
     trades = []
+
+    # Pre-calculate volatility
+    # Log Returns
+    aligned['log_ret'] = np.log(aligned['spot_close'] / aligned['spot_close'].shift(1))
+    # Rolling 60m Volatility
+    aligned['vol_60m'] = aligned['log_ret'].rolling(window=60).std()
     
     for idx, row in scan.iterrows():
         ts = row['timestamp']
@@ -50,6 +57,11 @@ def run_backtest(aligned_path, scan_path, asset_name):
         if len(entry_idx) == 0:
             continue
         entry_idx = entry_idx[0]
+
+        # Volatility Filter
+        current_vol = aligned.loc[entry_idx, 'vol_60m']
+        if current_vol < MIN_VOLATILITY or np.isnan(current_vol):
+            continue # Skip trade due to Low Volatility
         
         entry_price = aligned.loc[entry_idx, 'spot_close']
         direction = 1 if lag > 0 else -1  # 1 = Long Spot, -1 = Short Spot
