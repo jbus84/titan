@@ -41,7 +41,8 @@ def process_databento_files():
     files = {
         "gold": "gold.dbn.zst",
         "silver": "silver.dbn.zst",
-        "copper": "copper.dbn.zst"
+        "copper": "copper.dbn.zst",
+        "eur_futures": "eur_futures.dbn.zst"
     }
     
     dfs = {}
@@ -85,8 +86,8 @@ def process_databento_files():
         # 1b. Filter by Price Sanity (Gold should never be < $1000/oz)
         # Some spread contracts may slip through if symbol doesn't contain '-'
         pre_price_filter = len(df)
-        df = df[df['close'] > 1000]
-        print(f"  price sanity filter (>1000): {pre_price_filter} -> {len(df)}")
+        df = df[df['close'] > 0]
+        print(f"  price sanity filter (>0): {pre_price_filter} -> {len(df)}")
         
         # 2. Parse Expiry
         # We need to sort by expiry date to find "Front"
