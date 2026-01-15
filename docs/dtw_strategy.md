@@ -57,7 +57,24 @@ python -m src.analysis.backtest_dtw_limit
    - Positive lag: Spot lags Futures.
    - Negative lag: Spot leads Futures.
 
+### Time Filters (Verified)
+- **Universal Filter**: Skip Hour 13 UTC (08:00-09:00 NY).
+    - Avoids major US economic releases (CPI, NFP, etc).
+- **Gold Specific**: Skip Hours 1, 12, 13, 14, 15 UTC.
+- **Note**: Do NOT filter Week Open or Friday Close (they are profitable).
+
+### Circuit Breaker (Safety Mechanism)
+- **Logic**: Losing streaks in this strategy show structural persistence (bad regimes).
+- **Rule**: Stop trading after **5 Consecutive Losses**.
+- **Resume**: Resume trading after **3 Virtual (Paper) Wins**.
+- **Impact**: +14% Net Profit, Stable Drawdown, -18% Trade Volume.
+
+### Consistency
+- **Monthly Performance**: Profitable in 9/12 months (75%) for 2025.
+- **Robustness**: Evaluating monthly breakdown confirmed the strategy is not overfit to a single event; the circuit breaker effectively mitigates drawdown during low-volatility months (e.g., Aug/Sept).
+
 ### Entry
+
 - **Long Spot**: When `lag > 5 mins` (Futures ahead, Spot should catch up).
 - **Short Spot**: When `lag < -5 mins` (Spot ahead, Spot should fall back).
 
@@ -128,6 +145,39 @@ All 21 parameter combinations (lag threshold 3-10m × exit 0.5-2m) are profitabl
 | JPY | 6.12 | 9.9e-10 | [0.45, 0.87] bps |
 
 ---
+
+## Deep Validation (Skeptic Mode)
+
+### 1. Lookahead Bias Analysis
+- **DTW Window**: Uses strict *trailing* windows (t-60 to t).
+- **Signal Causality**: Signal generated at time t uses only data available <= t.
+- **Verdict**: ✅ **PASSED** (No lookahead bias detected).
+
+### 2. Cross-Asset Correlation
+- Correlation of hourly PnL between Gold, EUR, and JPY is ~0.
+- **Verdict**: ✅ **PASSED** (True diversification).
+
+### 3. Permutation Test
+- Randomized signal directions 100 times per asset.
+- **Result**: 0/100 random runs beat the real strategy performance.
+- **Verdict**: ✅ **PASSED** (Signal is statistically real, not noise).
+
+### 4. Cost Sensitivity (CRITICAL)
+- The strategy has a very tight gross margin.
+- **Break-even Cost**: ~1.5 - 2.0 bps.
+- **Verdict**: ⚠️ **FRAGILE**. Requires institutional execution (<1 bps).
+
+### 5. Pair Specificity & Liquidity Limit
+We tested the strategy on additional pairs (GBP, AUD, CAD, CHF, EURJPY) and found it **FAILED** on all of them.
+
+| Tier | Pairs | Daily Futures Vol | Correlation (Lag vs Spot) | Result |
+|------|-------|-------------------|---------------------------|--------|
+| **Tier 1** | EUR, JPY, Gold | ~100k+ | ~0.19 (Positive) | ✅ **WORKS** |
+| **Tier 2** | GBP, AUD, CAD | ~50k-60k | ~0.00 (Zero) | ❌ **FAILS** |
+
+- **Conclusion**: The strategy relies on **Futures Price Discovery**. This only happens in Tier 1 liquidity pairs where futures volume is sufficient to lead spot. In Tier 2 pairs, spot and futures move independently or spot leads, rendering the lag signal useless.
+- **Recommendation**: Do not trade this on GBP, AUD, or other crosses. Limit to EUR, JPY, and Gold.
+
 
 ## Parameters
 

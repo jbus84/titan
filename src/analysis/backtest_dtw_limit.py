@@ -98,7 +98,7 @@ def run_backtest(aligned_path, scan_path, asset_name):
     
     if len(df_trades) == 0:
         print("No trades executed!")
-        return
+        return pd.DataFrame()
     
     # Results
     print(f"\nTotal Trades: {len(df_trades)}")
@@ -114,6 +114,8 @@ def run_backtest(aligned_path, scan_path, asset_name):
     # By Exit Reason
     print("\nBy Exit Reason:")
     print(df_trades.groupby('exit_reason')['pnl_bps'].agg(['count', 'mean']))
+    
+    return df_trades
 
 def main():
     # Gold
