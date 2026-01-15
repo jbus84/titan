@@ -5,10 +5,13 @@ This strategy exploits temporal dislocations between Futures and Spot prices usi
 
 ## Performance Summary
 
-| Asset | Trades | Win Rate | Avg PnL | Total PnL | Sharpe |
-|-------|--------|----------|---------|-----------|--------|
-| **Gold (GC/XAU)** | 4,351 | 53.9% | 0.87 bps | +3,781 bps | 5.03 |
-| **EUR (6E/EURUSD)** | 7,245 | 50.3% | 0.42 bps | +3,066 bps | 4.39 |
+| Asset | Trades | Gross WR | Avg Win | Avg Loss | R:R | Sharpe |
+|-------|--------|----------|---------|----------|-----|--------|
+| **Gold** | 4,351 | 58.3% | +9.78 bps | -9.18 bps | 1.07 | 5.03 |
+| **EUR** | 7,245 | 59.0% | +5.46 bps | -4.39 bps | 1.25 | 4.39 |
+| **JPY** | 7,379 | 58.3% | +6.77 bps | -5.49 bps | 1.23 | 5.54 |
+
+*Net Win Rate after 1 bps cost: ~51-54%. Total PnL: +11,685 bps combined.*
 
 ---
 
@@ -93,6 +96,36 @@ A classifier achieved only 54% accuracy on predicting whether Spot or Futures wi
 ### 3. Drivers Differ by Asset
 - **Gold**: Lag driven by volatility. Peaks during US hours (19-22 UTC).
 - **EUR**: Lag is structural. Constant ~8.5 min regardless of volatility.
+
+---
+
+## Robustness Validation
+
+### Walk-Forward Validation (2-month train, 1-month OOS)
+| Asset | OOS Windows | Profitable | Total OOS PnL |
+|-------|-------------|------------|---------------|
+| Gold | 10 | **60%** | +2,762 bps |
+| EUR | 10 | **60%** | +2,404 bps |
+| JPY | 10 | **80%** | +4,236 bps |
+
+### Parameter Sensitivity
+All 21 parameter combinations (lag threshold 3-10m × exit 0.5-2m) are profitable.
+- Sharpe ranges: 2.5 to 7.4
+- No "cliff" — performance degrades gracefully
+
+### Monthly Breakdown
+| Asset | Profitable Months | Best Month | Worst Month |
+|-------|-------------------|------------|-------------|
+| Gold | **8/12 (67%)** | +2,175 bps | -2,004 bps |
+| EUR | **7/12 (58%)** | +1,322 bps | -304 bps |
+| JPY | **8/12 (67%)** | +2,056 bps | -378 bps |
+
+### Statistical Significance
+| Asset | T-stat | P-value | 95% CI |
+|-------|--------|---------|--------|
+| Gold | 4.27 | 2.0e-05 | [0.47, 1.27] bps |
+| EUR | 4.80 | 1.6e-06 | [0.25, 0.60] bps |
+| JPY | 6.12 | 9.9e-10 | [0.45, 0.87] bps |
 
 ---
 
