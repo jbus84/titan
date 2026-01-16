@@ -37,10 +37,29 @@ def wfo_titan():
     
     print(f"Total Rows: {len(df):,}")
     
-    # Features (Final Set)
+    # --- ADD LAGGED FEATURES ---
+    print("Generating Lagged Features (1h, 4h, 8h, 12h, 24h)...")
+    lag_features = ['vol_24h', 'vol_4h', 'rsi_14', 'roc_1h', 'roc_4h', 'spread_avg', 'rv_15m']
+    lags = [1, 4, 16, 32, 48, 96]  # 24h max
+    
+    df = df.sort(['pair', 'timestamp'])
+    for feat in lag_features:
+        for lag in lags:
+            df = df.with_columns(
+                pl.col(feat).shift(lag).over('pair').alias(f'{feat}_lag{lag}')
+            )
+            
+    df = df.drop_nulls()
+    print(f"Rows after lags: {len(df):,}")
+    
+    # Features (Final Set + Lags)
     base_features = ['vol_24h', 'vol_4h', 'vol_1h', 'rsi_14', 'roc_1h', 'roc_4h', 
                      'dist_sma50', 'dist_sma200', 'stoch_24h', 'rv_15m', 'spread_avg', 'tick_count']
-    features = base_features + ['pair_id', 'hour', 'dow']
+    context = ['pair_id', 'hour', 'dow']
+    lagged_cols = [f'{feat}_lag{lag}' for feat in lag_features for lag in lags]
+    
+    features = base_features + context + lagged_cols
+    print(f"Total Features: {len(features)}")
     
     # 2. Define WFO Windows
     # Train end dates (inclusive), Test H1 (Jan-Jun) or H2 (Jul-Dec)

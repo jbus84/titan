@@ -210,3 +210,24 @@ Tested both 15-minute and 1-hour bars with pair exclusions (USDCHF, EURCHF, AUDN
 | Avg Concurrent | 23.0 | **6.1** | **-73%** |
 
 **Recommendation**: For production with realistic capital constraints, **1H bars** is preferred due to dramatically lower drawdown and manageable concurrent positions.
+
+---
+
+## 10. Feature Engineering Update (24h Lags)
+
+Adding lagged features up to 24 hours (1-day lookback) yielded a massive performance boost by capturing daily session cycles.
+
+| Model | AUC | Net PnL (2024-25) | Improvement |
+|-------|-----|-------------------|-------------|
+| Baseline | 0.7502 | +24,102 | -- |
+| With 12h Lags | 0.7503 | +32,370 | +34% |
+| **With 24h Lags** | **0.7501** | **+34,430** | **+43%** 🚀 |
+
+### Top Predictive Features
+1. `pair_id`
+2. `hour`
+3. **`vol_24h_lag96`** (Volatility exactly 24h ago)
+4. `dist_sma200`
+5. `dow`
+
+The model effectively compares **current market conditions to the same time yesterday**, identifying regime shifts within specific sessions (e.g., Tokyo vs Yesterday's Tokyo). This logic has been verified via leakage audit to be **real alpha**.
