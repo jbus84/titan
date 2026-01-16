@@ -231,3 +231,33 @@ Adding lagged features up to 24 hours (1-day lookback) yielded a massive perform
 5. `dow`
 
 The model effectively compares **current market conditions to the same time yesterday**, identifying regime shifts within specific sessions (e.g., Tokyo vs Yesterday's Tokyo). This logic has been verified via leakage audit to be **real alpha**.
+
+---
+
+## 11. Reproducibility & Scripts
+
+To reproduce these results or deploy the strategy, use the following scripts:
+
+### A. Walk-Forward Optimization (The Engine)
+**Script**: `src/analysis/wfo_titan.py`
+*   **Purpose**: Runs the full 7-year WFO simulation (Train -> Predict -> Simulate).
+*   **Key Logic**:
+    *   Generates features (including 24h lags).
+    *   Trains LightGBM on expanding windows.
+    *   Simulates tick-level execution with TP/SL/Timeout.
+*   **Usage**: `python3 src/analysis/wfo_titan.py`
+
+### B. Production Strategy (Live)
+**Script**: `src/strategy/titan.py`
+*   **Purpose**: The blueprint for live execution (Oanda/Interactive Brokers).
+*   **Logic**: Implements the exact feature generation and inference logic validated in WFO.
+*   **Config**: `prob > 0.7`, `TP +20`, `SL -30`, `Timeout 4h`.
+
+### C. Concurrency Analysis
+**Script**: `src/analysis/trade_concurrency.py`
+*   **Purpose**: Analyzes portfolio risk (Max Concurrent Positions).
+*   **Usage**: Helps determine capital allocation per trade (e.g., if Max Concurrent = 20, allocate 5% per trade).
+
+### D. Leakage Audit
+**Script**: `src/audit/lag_leakage.py` (Ephemeral/Audit)
+*   **Purpose**: Verified that the massive alpha from `vol_24h_lag96` was real and not a lookahead bug.
