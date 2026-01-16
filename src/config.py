@@ -1,20 +1,31 @@
+# Titan Strategy Configuration
+# Validated by WFO (2019-2025)
 
-# Production Bot Configuration
+# --- Strategy Parameters ---
+PROB_THRESHOLD = 0.70       # LightGBM Probability Cutoff
+HOLD_PERIOD_HOURS = 4       # Max hold duration
+TIME_EXIT_BARS = 16         # 4 hours / 15 min bars
 
-# Data Source
-DATA_DIR = "data/live" # Placeholder for live data buffer
+# --- Risk Management (Basis Points) ---
+TAKE_PROFIT_BPS = 20.0      # +0.20%
+STOP_LOSS_BPS = 30.0        # -0.30%
+SLIPPAGE_BPS = 0.0          # Assumed internal model pricing (Mid-to-Mid)
 
-# DTW Parameters (Optimized for Volume)
-WINDOW_SIZE = 15     # 15 Minute Rolling Window
-STEP = 1             # Check every 1 Minute
-Z_SCORE_THRESHOLD = 0.5  # Regime B Threshold
+# --- Universe ---
+PAIRS_INCLUDED = [
+    'GBPUSD', 'EURUSD', 'USDJPY', 'AUDUSD', 'USDCAD'
+    # Add others as needed
+]
 
-# Execution parameters
-ORDER_TYPE = "LIMIT" # Mandatory Limit Order
-LIMIT_TIMEOUT = 5    # Seconds to wait for fill before cancelling
-MAX_SLIPPAGE = 0.10  # Max allowable slippage from signal price (if chasing)
+PAIRS_EXCLUDED = [
+    'USDCHF',  # Intervention / Manipulation risk
+    'EURCHF',  # Peg risk
+    'AUDNZD'   # Mean reverting chop, kills trend models
+]
 
-# Risk Management
-STOP_LOSS = 5.0      # USD per ounce
-TAKE_PROFIT = 20.0   # $/oz (Trend Capture 4:1)ounce
-MAX_DRAWDOWN_PCT = 0.05 # 5% Hard Stop
+# --- Time Filters ---
+# UTC Hours to AVOID opening trades
+AVOID_HOURS = [13, 23] # 13:00 (Pre-NY lull), 23:00 (Rollover)
+
+# --- Feature Engineering ---
+lags = [1, 4, 8, 12, 16, 24, 32, 48, 96] # 15m steps (96 = 24h)
