@@ -41,7 +41,8 @@ def process_databento_files():
     files = {
         "gold": "gold.dbn.zst",
         "silver": "silver.dbn.zst",
-        "copper": "copper.dbn.zst"
+        "copper": "copper.dbn.zst",
+        "eur_futures": "eur_futures.dbn.zst"
     }
     
     dfs = {}
