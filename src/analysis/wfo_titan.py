@@ -23,6 +23,11 @@ def wfo_titan():
     df_micro = pl.concat([pl.read_parquet(f) for f in glob.glob('data/ml/features_micro/*.parquet')])
     df = df_ohlc.join(df_micro, on=['timestamp', 'pair'], how='inner').drop_nulls()
     
+    # Exclude reduced-quality pairs
+    EXCLUDE_PAIRS = ['USDCHF', 'EURCHF', 'AUDNZD']
+    df = df.filter(~pl.col('pair').is_in(EXCLUDE_PAIRS))
+    print(f"Pairs included: {df['pair'].n_unique()}")
+    
     # Encode Symbol
     le = LabelEncoder()
     df = df.with_columns(pl.Series(le.fit_transform(df['pair'].to_numpy())).alias('pair_id'))
@@ -139,15 +144,15 @@ def wfo_titan():
                     expiry_time = entry_time + timedelta(hours=4)
                     end_idx = min(tick_ts.search_sorted(expiry_time), idx + 50000, len(ticks))
                     
-                    outcome, pnl = 'timeout', sig['fwd_ret'] + 0.5
+                    outcome, pnl = 'timeout', sig['fwd_ret']
                     
                     for i in range(idx, end_idx):
                         mid = tick_mid[i]
                         if mid >= tp_price:
-                            outcome, pnl = 'tp', tp_bps + 0.5
+                            outcome, pnl = 'tp', tp_bps
                             break
                         elif mid <= sl_price:
-                            outcome, pnl = 'sl', sl_bps + 0.5
+                            outcome, pnl = 'sl', sl_bps
                             break
                     
                     results.append({'hour': hour, 'outcome': outcome, 'pnl': pnl})
