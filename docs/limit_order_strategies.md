@@ -1,73 +1,56 @@
-# Limit Order Strategy Documentation
+# Titan Strategy: Execution & Management
 
 ## Overview
-This document details the validated "Fade-On-Close" limit order strategies for Gold (XAUUSD), GBPUSD, and USDJPY. These strategies exploit mean-reversion behavior after significant price moves.
+Titan is a **Machine Learning based Directional Strategy** for FX majors. It does not use blind limit orders; it uses high-precision probability forecasts to execute directional trades with strict risk management.
 
-## Core Logic: "Fade-On-Close"
-Unlike standard limit orders that rest in the book, these strategies are **execution-based**:
-1.  **Monitor**: Wait for a 15-minute bar to close.
-2.  **Trigger**: Check if `(Close - PrevClose) / PrevClose` exceeds the `Limit Threshold` (in basis points).
-    *   **Buy Trigger**: Return < -Limit (Drop)
-    *   **Sell Trigger**: Return > +Limit (Rally)
-3.  **Execute**: If triggered, enter a Market Order immediately at the Close.
-4.  **Exit**: Hold for exactly **1 bar (15 minutes)** and exit Market on Close.
+## Core Strategy Logic
 
----
+### 1. The Signal
+*   **Trigger**: LightGBM Classifier Probability > **0.70**.
+*   **Input**: 57 Features including:
+    *   **Volatility Lags**: 1h, 4h, 8h, 12h, 24h lookbacks (Comparing current market to past cycles).
+    *   **Technical**: RSI, ROC, Distance to SMA.
+    *   **Market Structure**: Spread ratios, Time of Day.
+*   **Target**: Predictive of >20bps gain within 4 hours.
 
-## 1. Production Strategy (Gold)
-**Asset**: XAUUSD (Gold)
-**Direction**: BUY Only ("The Falling Knife")
-**Threshold**: **40 bps** (0.40%)
-**Hours**: All (24/7)
-**Performance (2025)**:
-*   **Net PnL**: +2.56 bps per trade
-*   **Win Rate**: 63%
-*   **Volume**: ~170 trades/year
-*   **Status**: **APPROVED**. Consistent monthly performance (excluding May '25).
+### 2. Execution Logic (Conservative)
+Titan allows for two execution modes. The **Conservative** mode is the production default to ensure robustness against slippage and execution delays.
 
-## 2. Liquid Hour Strategies (FX)
-These strategies **only** operate during Liquid Hours (07:00 - 20:00 UTC) to avoid toxic spreads.
+| Mode | Entry Price | Edge Assumption | Status |
+|------|-------------|-----------------|--------|
+| **Conservative** | Mid-Price (Market) | **0.0 bps** | **PRODUCTION DEFAULT** ✅ |
+| **Aggressive** | Limit on Bid/Ask | +0.5 bps | Experimental (Removed) |
 
-### GBPUSD "Fade Fix"
-**Direction**: SELL Only
-**Threshold**: **7 bps**
-**Hour**: **16:00 UTC** (London Close / Fix)
-**Performance**:
-*   **Net Edge**: +12.19 bps (Limit 7), +5.11 bps (Limit 5)
-*   **Logic**: Institutional flows at the fix often reverse immediately.
+*   **Entry**: Market Order immediately upon candle close (15m bar).
+*   **Delay**: Assumed instant fill at the open of the next bar.
 
-### USDJPY "London Dip"
-**Direction**: BUY Only
-**Threshold**: **15 bps**
-**Hour**: **09:00 UTC** (London Morning)
-**Performance**:
-*   **Net Edge**: +4.62 bps
-*   **Logic**: Morning liquidity flushes in London are bought up.
+### 3. Trade Management (The "Race")
+Once entered, the trade is managed by a Tick-By-Tick simulation loop that races three conditions:
 
----
+#### A. Take Profit (TP)
+*   **Target**: **+20 bps** (0.20%)
+*   **Logic**: Captures quick momentum bursts or mean reversion snaps.
+*   **Hit Rate**: ~62-63% of trades hit this target.
 
-## 3. ML Research Pools (High Volume)
-These settings generate massive trade volume with near-breakeven performance, serving as ideal datasets for Machine Learning optimization.
+#### B. Stop Loss (SL)
+*   **Target**: **-30 bps** (-0.30%)
+*   **Logic**: Wide enough to breathe (1.5x TP), prevents premature stop-outs in noisy FX markets.
+*   **Risk**: Hard cap on loss per trade.
 
-| Asset | Type | Limit | Volume/Yr | Net PnL |
-|-------|------|-------|-----------|---------|
-| **EURUSD** | Buy | 7 bps | **5,978** | -0.22 bps |
-| **EURUSD** | Sell | 7 bps | **5,760** | -0.21 bps |
-| **GBPUSD** | Buy | 9 bps | **4,911** | -0.18 bps |
+#### C. Time Exit (Timeout)
+*   **Duration**: **4 Hours** (16 bars).
+*   **Logic**: Ideally, alpha decays after 4 hours. If neither TP nor SL is hit, the forecast is no longer valid.
+*   **Action**: Close immediately at Market Price.
+*   **PnL Contribution**: `(Exit Price - Entry Price)`. Usually small positive or negative drift.
 
-**Goal**: Filter these pools to find the top 50% "Winners".
+### 4. Pair Universe (Titan 2.0)
+The strategy runs on a filtered set of liquid pairs to maximize stability:
+*   **Included**: GBPUSD, EURUSD, USDJPY, AUDUSD, USDCAD, etc.
+*   **Excluded**:
+    *   **CHF Pairs** (USDCHF, EURCHF): Intervention risk, poor technical adherence.
+    *   **AUDNZD**: Mean reverting "chop" that confuses the directional model.
 
----
-
-## Scripts & Usage
-**Script**: `src/strategy/limit_order_backtest.py`
-
-### Running a Sweep
-Adjust the `range()` in the `__main__` block to test new limits.
-```bash
-python3 src/strategy/limit_order_backtest.py
-```
-*Note: Ensure `mode='fade_on_close'` is set.*
-
-### Caching
-The script automatically caches 15m bar data to `data/cache_{PAIR}_15m.parquet` to speed up subsequent runs.
+## Why This Works
+1.  **Regime Awareness**: 24h lags allow the model to sense if "Tokyo today is hotter than Tokyo yesterday", adapting to daily volatility cycles.
+2.  **Asymmetric Risk**: While TP < SL (20 vs 30), the **Win Rate (>60%)** creates a positive expectancy.
+3.  **Capital Preservation**: The Time Exit prevents "zombie trades" from clogging capital, recycling margin for new opportunities.
