@@ -39,7 +39,7 @@ def scan_regimes():
     
     for i in tqdm(range(0, len(df) - WINDOW_SIZE, STRIDE)):
         ts_start = timestamps[i]
-        ts_end = timestamps[i+WINDOW_SIZE-1]
+        ts_end = timestamps[i+WINDOW_SIZE-1]  # END of window = signal time
         
         chunk_f = fut[i : i+WINDOW_SIZE]
         chunk_s = spot[i : i+WINDOW_SIZE]
@@ -64,7 +64,7 @@ def scan_regimes():
             avg_lag = np.mean(lags) 
              
             results.append({
-                'timestamp': ts_start,
+                'timestamp': ts_end,  # FIXED: Use END of window (no lookahead)
                 'dtw_dist': dist,
                 'avg_lag': avg_lag,
                 'spread_mean': np.mean(chunk_f - chunk_s),
