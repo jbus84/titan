@@ -20,7 +20,7 @@ LGB_PARAMS = {
 # --- SIGNAL GENERATION ---
 # Buy Model
 BUY_TARGET_BPS = 20.0       # Target gain for training (label=1 if gain > 20bps)
-BUY_PROB_THRESHOLD = 0.70   # Min probability to generate a Buy signal
+BUY_PROB_THRESHOLD = 0.65   # Experiment: 0.65 (High Volume) + 0.02 Lots (Safe)?
 
 # Sell Model
 SELL_TARGET_BPS = -15.0     # Target drop for training (label=1 if drop < -15bps)
