@@ -25,6 +25,17 @@ The final optimized configuration yields **+56,427 bps** total PnL from 2019 to 
 | **Max Drawdown** | **~2,130 bps** | Significantly reduced from >3,000 bps |
 | **Win Rate** | **~70%** | High precision scalping |
 
+### Risk Optimization Analysis (Buy Side)
+Reducing the Buy TP from 20 bps to 12.5 bps ("Deep Scalping") dramatically improved risk-adjusted returns during the critical 2020 crash period.
+
+| Buy TP | Total PnL (2020) | **Max DD (2020)** | Impact |
+| :--- | :--- | :--- | :--- |
+| **20 bps** (Baseline) | +24,606 bps | **3,081 bps** | High Volatility |
+| **15 bps** (Phase 6) | +29,975 bps | **2,131 bps** | -30% Risk |
+| **12.5 bps** (Final) | **+31,081 bps** | **1,470 bps** | 🚀 **-52% Risk** |
+
+> **Conclusion**: The "Deep Scalping" configuration halves the drawdown risk while increasing total profitability.
+
 ### Annual Breakdown (Final Optimized)
 | Year | PnL (bps) | Notes |
 | :--- | :--- | :--- |
