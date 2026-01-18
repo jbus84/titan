@@ -39,7 +39,7 @@ USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Star
 
 # Trade Management (Basis Points)
 # Buy
-BUY_TP_BPS = 15.0       # Reduced from 20.0 to add Margin of Safety (Train 20, Take 15)
+BUY_TP_BPS = 12.5       # User experiment: Reduced by another 2.5 pips (15 -> 12.5)
 BUY_SL_BPS = 30.0   # Restored to 30.0 (Original Validation) from 10.0 (Too tight)
 
 # Sell
