@@ -69,6 +69,11 @@ TIME_EXIT_BARS = 16         # 4 hours / 15 min bars
 # Time Filters (UTC)
 AVOID_HOURS = [13, 23]      # 13:00 (Pre-NY lull), 23:00 (Rollover)
 
+# --- DYNAMIC TP/SL SCALING ---
+DYNAMIC_TPSL = False        # DISABLED - Experiments showed worse performance
+TPSL_SCALE_MIN = 0.5        # Minimum scaling factor (unused when DYNAMIC_TPSL=False)
+TPSL_SCALE_MAX = 2.0        # Maximum scaling factor (unused when DYNAMIC_TPSL=False)
+
 # --- COSTS ---
 COMMISSION_BPS = 0.5        # Round-trip Commission per side (approx)
 

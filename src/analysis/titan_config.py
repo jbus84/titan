@@ -35,10 +35,11 @@ MAX_PER_PAIR = 10000        # Unlimited Per-Pair Count
 # Execution
 FILL_RATE = 0.95            # simulated fill rate for Limit Orders
 EXECUTION_MODE = 'LIMIT'
+USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Start False for max PnL.
 
 # Trade Management (Basis Points)
 # Buy
-BUY_TP_BPS = 20.0
+BUY_TP_BPS = 15.0       # Reduced from 20.0 to add Margin of Safety (Train 20, Take 15)
 BUY_SL_BPS = 30.0   # Restored to 30.0 (Original Validation) from 10.0 (Too tight)
 
 # Sell
@@ -47,6 +48,22 @@ SELL_SL_BPS = 50.0      # Positive means price rise (loss)
 
 # Costs
 COMMISSION_BPS = 0.5
+
+# --- DYNAMIC TP/SL SCALING ---
+DYNAMIC_TPSL = False        # DISABLED - Experiments showed worse performance
+TPSL_SCALE_MIN = 0.5        # Minimum scaling factor
+TPSL_SCALE_MAX = 2.0        # Maximum scaling factor
+
+# --- MODEL-PREDICTED TP (Phase 3) ---
+MODEL_PREDICTED_TP = False  # DISABLED - All experiments failed, fixed TP=20 is optimal
+MIN_PREDICTED_TP = 10.0     # Minimum TP threshold (bps)
+TP_DISCOUNT = 0.8           # Discount factor: TP = predicted_excursion * 0.8
+
+# --- CONFIDENCE-SCALED TP (Phase 4) ---
+CONFIDENCE_SCALED_TP = False # DISABLED - Good (+23k) but baseline (+25k) is better
+# Formula: TP = base_TP × (1 + (prob - threshold) × scale_factor)
+# Higher confidence → wider TP to capture more upside
+CONFIDENCE_SCALE_FACTOR = 1.5  # e.g., prob=0.90 → TP × 1.3; prob=0.70 → TP × 1.0
 
 # FTMO Spreads (Pips)
 FTMO_SPREADS_PIPS = {

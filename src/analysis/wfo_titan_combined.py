@@ -35,10 +35,11 @@ def get_ftmo_cost(pair, entry_price):
         
     return spread_bps + cfg.COMMISSION_BPS
 
-def run_portfolio_sim(signals_buy, signals_sell, tick_root):
+def run_portfolio_sim(signals_buy, signals_sell, tick_root, rv_median=1.0):
     """
     Simulate portfolio performance with both Long and Short trades.
     Handles conflict resolution, concurrency limits, and shared exposure.
+    rv_median: Median volatility for dynamic TP/SL scaling.
     """
     if len(signals_buy) == 0 and len(signals_sell) == 0:
         return 0, 0, 0, 0, 0, 0.0
@@ -48,27 +49,70 @@ def run_portfolio_sim(signals_buy, signals_sell, tick_root):
     
     # Process Buy Signals
     for row in signals_buy.iter_rows(named=True):
+        rv = row.get('rv_15m', 1.0)
+        prob = row['prob']
+        scale = 1.0
+        if cfg.DYNAMIC_TPSL and rv_median > 0:
+            scale = max(cfg.TPSL_SCALE_MIN, min(cfg.TPSL_SCALE_MAX, rv / rv_median))
+        
+        # Phase 3: Model-Predicted TP (disabled)
+        tp_value = cfg.BUY_TP_BPS
+        if cfg.MODEL_PREDICTED_TP and 'predicted_tp' in row:
+            pred_tp = row['predicted_tp']
+            if pred_tp >= cfg.MIN_PREDICTED_TP:
+                tp_value = pred_tp
+        elif cfg.CONFIDENCE_SCALED_TP:
+            # Phase 4: Confidence-Scaled TP
+            # Higher probability → wider TP to capture more upside
+            confidence_boost = 1 + (prob - cfg.BUY_PROB_THRESHOLD) * cfg.CONFIDENCE_SCALE_FACTOR
+            tp_value = cfg.BUY_TP_BPS * confidence_boost
+        elif cfg.DYNAMIC_TPSL:
+            tp_value = cfg.BUY_TP_BPS * scale
+        
         candidates.append({
             'time': row['timestamp'],
             'pair': row['pair'],
             'type': 'BUY',
-            'prob': row['prob'],
+            'prob': prob,
             'price': row['close'],
-            'tp': cfg.BUY_TP_BPS,
-            'sl': cfg.BUY_SL_BPS,
+            'tp': tp_value,
+            'sl': cfg.BUY_SL_BPS,           # Keep SL FIXED
+            'rv': rv,
+            'scale': scale,
             'id': f"BUY_{row['pair']}_{row['timestamp']}"
         })
         
     # Process Sell Signals
     for row in signals_sell.iter_rows(named=True):
+        rv = row.get('rv_15m', 1.0)
+        prob = row['prob']
+        scale = 1.0
+        if cfg.DYNAMIC_TPSL and rv_median > 0:
+            scale = max(cfg.TPSL_SCALE_MIN, min(cfg.TPSL_SCALE_MAX, rv / rv_median))
+        
+        # Phase 3: Model-Predicted TP (disabled)
+        tp_value = cfg.SELL_TP_BPS
+        if cfg.MODEL_PREDICTED_TP and 'predicted_tp' in row:
+            pred_tp = row['predicted_tp']
+            if pred_tp >= cfg.MIN_PREDICTED_TP:
+                tp_value = -abs(pred_tp)
+        elif cfg.CONFIDENCE_SCALED_TP:
+            # Phase 4: Confidence-Scaled TP
+            confidence_boost = 1 + (prob - cfg.SELL_PROB_THRESHOLD) * cfg.CONFIDENCE_SCALE_FACTOR
+            tp_value = cfg.SELL_TP_BPS * confidence_boost  # Already negative
+        elif cfg.DYNAMIC_TPSL:
+            tp_value = cfg.SELL_TP_BPS * scale
+        
         candidates.append({
             'time': row['timestamp'],
             'pair': row['pair'],
             'type': 'SELL',
-            'prob': row['prob'],
+            'prob': prob,
             'price': row['close'],
-            'tp': cfg.SELL_TP_BPS,
-            'sl': cfg.SELL_SL_BPS,
+            'tp': tp_value,
+            'sl': cfg.SELL_SL_BPS,           # Keep SL FIXED
+            'rv': rv,
+            'scale': scale,
             'id': f"SELL_{row['pair']}_{row['timestamp']}"
         })
         
@@ -173,7 +217,13 @@ def run_portfolio_sim(signals_buy, signals_sell, tick_root):
                 spread_slice = spread_arr[start_idx:end_idx]
                 
                 entry_price = c['price']
-                size = max(0.25, min(1.0, (c['prob'] * 2) - 1))
+                entry_price = c['price']
+                if cfg.USE_KELLY_SIZING:
+                    # Kelly-Lite: Scale size by probability edge
+                    size = max(0.25, min(1.0, (c['prob'] * 2) - 1))
+                else:
+                    # Flat Sizing: Always full size
+                    size = 1.0
                 
                 # --- Dynamic Entry Cost ---
                 entry_spread = spread_slice[0] if len(spread_slice) > 0 else 0
@@ -372,6 +422,8 @@ def run_portfolio_sim(signals_buy, signals_sell, tick_root):
     pnl_sell = 0.0
     trd_buy = 0
     trd_sell = 0
+    dd_buy = 0.0
+    dd_sell = 0.0
     
     if n_trades > 0:
         df_trades = pd.DataFrame(closed_trades)
@@ -381,10 +433,18 @@ def run_portfolio_sim(signals_buy, signals_sell, tick_root):
         if not buy_t.empty:
             pnl_buy = buy_t['sim_pnl'].sum()
             trd_buy = len(buy_t)
+            # Buy DD
+            buy_eq = buy_t['sim_pnl'].cumsum().to_numpy()
+            buy_peak = np.maximum.accumulate(buy_eq)
+            dd_buy = (buy_peak - buy_eq).max()
             
         if not sell_t.empty:
             pnl_sell = sell_t['sim_pnl'].sum()
             trd_sell = len(sell_t)
+            # Sell DD
+            sell_eq = sell_t['sim_pnl'].cumsum().to_numpy()
+            sell_peak = np.maximum.accumulate(sell_eq)
+            dd_sell = (sell_peak - sell_eq).max()
             
         # Per-pair breakdown
         pair_stats = df_trades.groupby(['pair', 'type']).agg(
@@ -394,7 +454,7 @@ def run_portfolio_sim(signals_buy, signals_sell, tick_root):
     else:
         pair_stats = []
             
-    return net_pnl, n_trades, max_dd, max_concurrent, pnl_buy, pnl_sell, trd_buy, trd_sell, pair_stats
+    return net_pnl, n_trades, max_dd, max_concurrent, pnl_buy, pnl_sell, trd_buy, trd_sell, dd_buy, dd_sell, pair_stats
 
 
 def wfo_titan_combined():
@@ -485,8 +545,8 @@ def wfo_titan_combined():
     total_net_pnl = 0
     overall_equity = [0]
     
-    print(f"{'Window':<8} | {'PNL':<8} | {'Trds':<6} | {'DD':<6} | {'BuySig':<6} | {'SellSig':<7} | {'BuyPnL':<8} | {'SellPnL':<8}")
-    print("=" * 90)
+    print(f"{'Window':<8} | {'PNL':<8} | {'Trds':<6} | {'DD':<6} | {'BuySig':<6} | {'SellSig':<7} | {'BuyPnL':<8} | {'SellPnL':<8} | {'BuyDD':<6} | {'SellDD':<6}")
+    print("=" * 110)
     
     all_res = []
     all_pair_stats = {}  # Aggregate per-pair stats across all windows
@@ -521,9 +581,27 @@ def wfo_titan_combined():
         )
         probs_buy = model_buy.predict(X_test)
         
+        # --- TRAIN BUY TP REGRESSION MODEL (Phase 3) ---
+        predicted_tp_buy = None
+        if cfg.MODEL_PREDICTED_TP:
+            # Target: target_max_gain (max favorable excursion in bps)
+            y_train_tp = df_train['target_max_gain'].to_numpy()
+            
+            reg_params = {'objective': 'regression', 'verbosity': -1, 'learning_rate': 0.05}
+            model_tp_buy = lgb.train(
+                reg_params,
+                lgb.Dataset(X_train, label=y_train_tp, categorical_feature=[len(base_features)]),
+                num_boost_round=300  # Faster for regression
+            )
+            predicted_tp_buy = model_tp_buy.predict(X_test) * cfg.TP_DISCOUNT  # Apply discount
+        
         # Buy Signals
         mask_buy = probs_buy > cfg.BUY_PROB_THRESHOLD
         signals_buy = df_test.filter(pl.Series(mask_buy)).with_columns(pl.Series('prob', probs_buy[mask_buy]))
+        
+        # Add predicted_tp column if available
+        if predicted_tp_buy is not None:
+            signals_buy = signals_buy.with_columns(pl.Series('predicted_tp', predicted_tp_buy[mask_buy]))
         
         # --- TRAIN SELL MODEL ---
         # Target: < -15bps drop (Balanced config)
@@ -536,12 +614,33 @@ def wfo_titan_combined():
         )
         probs_sell = model_sell.predict(X_test)
         
+        # --- TRAIN SELL TP REGRESSION MODEL (Phase 3) ---
+        predicted_tp_sell = None
+        if cfg.MODEL_PREDICTED_TP and 'fwd_low_16' in df_train.columns:
+            # Target: fwd_low_16 (max drop, negative values)
+            y_train_tp_sell = np.abs(df_train['fwd_low_16'].to_numpy())  # Take absolute
+            
+            model_tp_sell = lgb.train(
+                reg_params,
+                lgb.Dataset(X_train, label=y_train_tp_sell, categorical_feature=[len(base_features)]),
+                num_boost_round=300
+            )
+            predicted_tp_sell = model_tp_sell.predict(X_test) * cfg.TP_DISCOUNT
+        
         # Sell Signals
         mask_sell = probs_sell > cfg.SELL_PROB_THRESHOLD
         signals_sell = df_test.filter(pl.Series(mask_sell)).with_columns(pl.Series('prob', probs_sell[mask_sell]))
         
+        # Add predicted_tp column if available
+        if predicted_tp_sell is not None:
+            signals_sell = signals_sell.with_columns(pl.Series('predicted_tp', predicted_tp_sell[mask_sell]))
+        
+        # Compute rv_median from training data for dynamic TP/SL scaling
+        rv_median = df_train['rv_15m'].median() if 'rv_15m' in df_train.columns else 1.0
+        
         # --- SIMULATE PORTFOLIO ---
-        pnl, trades, dd, concurrency, pnl_buy, pnl_sell, trd_buy, trd_sell, pair_stats = run_portfolio_sim(signals_buy, signals_sell, tick_root)
+        # --- SIMULATE PORTFOLIO ---
+        pnl, trades, dd, concurrency, pnl_buy, pnl_sell, trd_buy, trd_sell, dd_buy, dd_sell, pair_stats = run_portfolio_sim(signals_buy, signals_sell, tick_root, rv_median)
         
         # Aggregate pair stats
         for ps in pair_stats:
@@ -554,7 +653,7 @@ def wfo_titan_combined():
         # Store
         all_res.append(pnl)
         
-        print(f"{label:<8} | {pnl:<8.0f} | {trades:<6} | {dd:<6.0f} | {len(signals_buy):<6} | {len(signals_sell):<7} | {pnl_buy:<8.0f} | {pnl_sell:<8.0f}")
+        print(f"{label:<8} | {pnl:<8.0f} | {trades:<6} | {dd:<6.0f} | {len(signals_buy):<6} | {len(signals_sell):<7} | {pnl_buy:<8.0f} | {pnl_sell:<8.0f} | {dd_buy:<6.0f} | {dd_sell:<6.0f}")
         
         total_net_pnl += pnl
         
