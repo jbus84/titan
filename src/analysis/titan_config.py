@@ -39,6 +39,7 @@ MAX_PER_PAIR = 10000        # Unlimited Per-Pair Count
 FILL_RATE = 0.95            # simulated fill rate for Limit Orders
 EXECUTION_MODE = 'LIMIT'
 USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Start False for max PnL.
+LOT_SIZE = 0.05             # Final Optimal Lot Size for FTMO Challenge
 
 # Trade Management (Basis Points)
 # Buy
@@ -47,10 +48,10 @@ BUY_SL_BPS = 40.0   # Optimized to 40.0 (Improved Pass Rate 33% -> 42%)
 
 # Sell
 SELL_TP_BPS = -10.0     # Negative means price drop (profit)
-SELL_SL_BPS = 50.0      # Positive means price rise (loss)
+SELL_SL_BPS = 40.0      # Reverted to 40.0 (Safety First, EV still positive)
 
 # Costs
-COMMISSION_BPS = 0.5
+COMMISSION_BPS = 0.5    # $5 round trip per lot = 0.5 bps
 
 # --- DYNAMIC TP/SL SCALING ---
 DYNAMIC_TPSL = False        # DISABLED - Experiments showed worse performance

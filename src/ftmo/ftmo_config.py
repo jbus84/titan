@@ -5,7 +5,7 @@ INITIAL_BALANCE = 10000.0   # $10,000
 CURRENCY = 'USD'
 LEVERAGE_FX = 30.0          # 1:30 for Forex
 LEVERAGE_METAL = 20.0       # 1:20 for Gold
-COMMISSION_PER_LOT = 3.0    # $3 per lot per side ($6 round trip) -> approx 0.3-0.5 bps depending on price
+COMMISSION_PER_LOT = 2.5    # $2.5 per lot per side ($5 round trip) -> 0.5 bps
 
 # Risk Rules (Hard Limits)
 MAX_DAILY_LOSS = 500.0      # 5% of Initial Balance (Equity-based, resets at midnight CE(S)T)

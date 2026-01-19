@@ -87,16 +87,12 @@ def run_signal_generation_2025():
     # Filter valid targets (drop NaN at end of series)
     full_df = full_df.filter(pl.col('target_max_gain').is_not_null() & pl.col('target_max_drop').is_not_null())
     
-    # 2. Define Time Split (UTC)
+
     # Train: < 2025
     # Test: >= 2025 (2025-01-01 UTC)
     test_start = datetime(2025, 1, 1, tzinfo=timezone.utc)
     
     # 3. Split Data
-    # Ensure timestamp is comparable. Polars usually reads parquet timestamps as aware if written as such.
-    # The SchemaError suggests mismatch. If data is naive, we might need to assume UTC.
-    # But previous error said data was `datetime[ns, UTC]`.
-    
     test_df = full_df.filter(pl.col('timestamp') >= test_start)
     train_df = full_df.filter(pl.col('timestamp') < test_start)
     
@@ -163,8 +159,8 @@ def run_signal_generation_2025():
     sell_signals['sl_bps'] = cfg.SELL_SL_BPS
     
     all_signals = pd.concat([
-        buy_signals[['timestamp', 'pair', 'side', 'prob', 'close', 'tp_bps', 'sl_bps']],
-        sell_signals[['timestamp', 'pair', 'side', 'prob', 'close', 'tp_bps', 'sl_bps']]
+        buy_signals[['timestamp', 'pair', 'side', 'prob', 'close', 'tp_bps', 'sl_bps', 'vol_1h']],
+        sell_signals[['timestamp', 'pair', 'side', 'prob', 'close', 'tp_bps', 'sl_bps', 'vol_1h']]
     ])
     
     all_signals = all_signals.sort_values('timestamp')

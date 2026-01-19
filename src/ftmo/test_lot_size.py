@@ -30,14 +30,22 @@ def run_monthly_ev_test(lot_sizes):
     for row in df_signals.iter_rows(named=True):
         if row['pair'] in EXCLUDED_PAIRS:
             continue
+        
+        side = row['side']
+        if side == 'BUY':
+            tp = t_cfg.BUY_TP_BPS
+            sl = t_cfg.BUY_SL_BPS
+        else:
+            tp = t_cfg.SELL_TP_BPS
+            sl = t_cfg.SELL_SL_BPS
             
         current_candidates.append({
             'time': row['timestamp'],
             'pair': row['pair'],
-            'type': row['side'],
+            'type': side,
             'price': row['close'],
-            'tp': FIXED_TP,
-            'sl': FIXED_SL,
+            'tp': tp,
+            'sl': sl,
             'prob': row['prob'],
             'yyyymm': row['timestamp'].strftime('%Y%m'),
             'month': row['timestamp'].month

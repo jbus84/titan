@@ -239,9 +239,9 @@ def reconstruct_equity(trades, perturbed=False, lot_size=None, target_risk_usd=N
 
     # Fixed Params
     commission_bps = 0.5 # Per side? No, total round trip usually approx 0.5-0.7 bps.
-    # Config says $3/lot per side = $6 round trip.
-    # On 1 lot ($100k), $6 is 0.6 bps.
-    comm_bps = 0.6 
+    # Config says $2.5/lot per side = $5 round trip.
+    # On 1 lot ($100k), $5 is 0.5 bps.
+    comm_bps = 0.5 
     slippage_std_bps = 0.2 if perturbed else 0.0
     
     # State
@@ -498,13 +498,21 @@ def run_monte_carlo():
         if row['pair'] in t_cfg.EXCLUDED_PAIRS:
             continue
             
+        side = row['side']
+        if side == 'BUY':
+            tp = t_cfg.BUY_TP_BPS
+            sl = t_cfg.BUY_SL_BPS
+        else:
+            tp = t_cfg.SELL_TP_BPS
+            sl = t_cfg.SELL_SL_BPS
+
         candidates.append({
             'time': row['timestamp'],
             'pair': row['pair'],
-            'type': row['side'],
+            'type': side,
             'price': row['close'],
-            'tp': row.get('tp_bps', t_cfg.BUY_TP_BPS), 
-            'sl': row.get('sl_bps', t_cfg.BUY_SL_BPS),
+            'tp': tp,
+            'sl': sl,
             'yyyymm': row['timestamp'].strftime('%Y%m')
         })
         
@@ -512,17 +520,17 @@ def run_monte_carlo():
     print(f"Precomputed {len(candidates)} valid trade outcomes.")
     
     # 3. Run Iterations
-    N = 10
+    N = 1000
     results = []
     print(f"Running {N} Monte Carlo Iterations (Perturbed)...")
     
     # Run 0 is Control (Unperturbed)
-    r0 = reconstruct_equity(candidates, perturbed=False)
+    r0 = reconstruct_equity(candidates, perturbed=False, lot_size=t_cfg.LOT_SIZE)
     results.append(r0)
     print(f"Control Run: Bal=${r0['final_balance']:.2f}, MaxDaily=${r0['max_daily_loss']:.2f}, PeakValleyDD=${r0['max_peak_valley_dd']:.2f}")
     
     for i in range(N):
-        r = reconstruct_equity(candidates, perturbed=True)
+        r = reconstruct_equity(candidates, perturbed=True, lot_size=t_cfg.LOT_SIZE)
         results.append(r)
         
     # 4. Reporting
