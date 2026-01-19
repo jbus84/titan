@@ -42,9 +42,16 @@ def calculate_features(df: pd.DataFrame) -> pd.DataFrame:
     df['rsi_14'] = ta.rsi(close, length=14)
     
     # 4. SMA Distance (in BPS)
+    # Handle case where insufficient history for SMA
     sma_50 = ta.sma(close, length=50)
     sma_200 = ta.sma(close, length=200)
     
+    # If ta.sma returns None (insufficient data), replace with NaN series
+    if sma_50 is None:
+        sma_50 = pd.Series([np.nan]*len(df), index=df.index)
+    if sma_200 is None: 
+        sma_200 = pd.Series([np.nan]*len(df), index=df.index)
+        
     df['dist_sma50'] = (close - sma_50) / sma_50 * 10000
     df['dist_sma200'] = (close - sma_200) / sma_200 * 10000
 
