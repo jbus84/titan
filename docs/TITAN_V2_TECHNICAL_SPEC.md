@@ -62,7 +62,7 @@ Defined in `src/ftmo/ftmo_config.py` and `src/config.py`.
 
 ### 3.2 Sizing & Limits
 *   **Lot Size**: **0.05 Lots** per trade (Fixed).
-    *   *Risk per Trade*: ~$4 (on Loss).
+    *   *Risk per Trade*: ~$20 (on Loss).
 *   **Max Exposure**: **2.5 Lots** Total (50 Trades Max).
     *   *Margin Usage*: ~$8,333 (leaving $1,600 buffer).
 *   **Daily Loss Limit**: Naturally capped by sizing and high win rate.
