@@ -19,12 +19,12 @@ LGB_PARAMS = {
 
 # --- SIGNAL GENERATION ---
 # Buy Model
-BUY_TARGET_BPS = 20.0       # Target gain for training (label=1 if gain > 20bps)
-BUY_PROB_THRESHOLD = 0.65   # Experiment: 0.65 (High Volume) + 0.02 Lots (Safe)?
+BUY_TARGET_BPS = 10.0       # Precision Alignment (Matches Execution TP)
+BUY_PROB_THRESHOLD = 0.65
 
 # Sell Model
-SELL_TARGET_BPS = -15.0     # Target drop for training (label=1 if drop < -15bps)
-SELL_PROB_THRESHOLD = 0.55  # Min probability to generate a Sell signal
+SELL_TARGET_BPS = -10.0     # Precision Alignment (Matches Execution TP)
+SELL_PROB_THRESHOLD = 0.65  # Symmetric Threshold
 
 # --- EXCLUSIONS ---
 # Toxic Pairs identified during optimization (Negative Expectancy)
