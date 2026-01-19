@@ -163,12 +163,34 @@ def run_signal_generation_2025():
         sell_signals[['timestamp', 'pair', 'side', 'prob', 'close', 'tp_bps', 'sl_bps', 'vol_1h']]
     ])
     
-    all_signals = all_signals.sort_values('timestamp')
-    print(f"Generated {len(all_signals)} signals for 2025.")
+    # Remove duplicates (e.g. if Buy and Sell trigger, pick highest prob? Or simply drop duplicate timestamps?)
+    # We want to avoid opening 2 trades on same bar.
+    all_signals = all_signals.sort_values('prob', ascending=False)
+    all_signals = all_signals.drop_duplicates(subset=['pair', 'timestamp'], keep='first')
+    
+    # --- PROD: News Filter Integration ---
+    print("Applying News Filter (30 min buffer)...")
+    from news_filter import NewsFilter
+    nf = NewsFilter()
+    
+    # Convert Pandas to Polars for efficient filtering (NewsFilter uses Polars optimization)
+    # Actually NewsFilter supports Polars.
+    pl_signals = pl.from_pandas(all_signals)
+    pl_signals = nf.apply_filter(pl_signals)
+    
+    # Filter
+    n_before = len(pl_signals)
+    pl_signals = pl_signals.filter(pl.col('news_restricted') == False)
+    n_after = len(pl_signals)
+    print(f"News Filter dropped {n_before - n_after} signals during High Impact events.")
+    
+    # Convert back to Pandas for consistency with rest of pipeline? 
+    # Or just save from Polars.
+    # The pipeline seems to use Pandas for sorting/concat but Parquet is universal.
     
     output_path = os.path.join(os.path.dirname(__file__), 'signals_2025.parquet')
-    all_signals.to_parquet(output_path)
-    print(f"Saved signals to {output_path}")
+    pl_signals.write_parquet(output_path)
+    print(f"Saved {n_after} signals to {output_path}")
 
 if __name__ == "__main__":
     run_signal_generation_2025()
