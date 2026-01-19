@@ -12,6 +12,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 
 import ftmo_config as cfg
+import titan_config as t_cfg
 
 # Approximate Exchange Rates for 2025 (Refactored for reuse)
 CURRENCY_RATES = {
@@ -375,7 +376,7 @@ def reconstruct_equity(trades, perturbed=False, lot_size=None, target_risk_usd=N
                 else:
                     trade_size = 0.01
             else:
-                trade_size = fixed_lot_size
+                trade_size = ev['trade'].get('custom_size', fixed_lot_size)
 
             current_lots = len(active_trades) * trade_size
             if current_lots + trade_size > cfg.MAX_TOTAL_OPEN_LOTS:
@@ -492,15 +493,18 @@ def run_monte_carlo():
     
     # 2. Prepare Candidates (Lightweight)
     candidates = []
-    print("Preparing Candidates...")
+    print(f"Preparing Candidates (Excluding: {t_cfg.EXCLUDED_PAIRS})...")
     for row in df_signals.iter_rows(named=True):
+        if row['pair'] in t_cfg.EXCLUDED_PAIRS:
+            continue
+            
         candidates.append({
             'time': row['timestamp'],
             'pair': row['pair'],
             'type': row['side'],
             'price': row['close'],
-            'tp': row.get('tp_bps', 10.0), # Default if missing?
-            'sl': row.get('sl_bps', 10.0),
+            'tp': row.get('tp_bps', t_cfg.BUY_TP_BPS), 
+            'sl': row.get('sl_bps', t_cfg.BUY_SL_BPS),
             'yyyymm': row['timestamp'].strftime('%Y%m')
         })
         

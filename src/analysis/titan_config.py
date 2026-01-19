@@ -26,6 +26,9 @@ BUY_PROB_THRESHOLD = 0.65   # Experiment: 0.65 (High Volume) + 0.02 Lots (Safe)?
 SELL_TARGET_BPS = -15.0     # Target drop for training (label=1 if drop < -15bps)
 SELL_PROB_THRESHOLD = 0.55  # Min probability to generate a Sell signal
 
+# --- EXCLUSIONS ---
+# Toxic Pairs identified during optimization (Negative Expectancy)
+EXCLUDED_PAIRS = ['EURGBP', 'GBPUSD', 'EURUSD']
 
 # --- PORTFOLIO SIMULATION ---
 MAX_CONCURRENT = 10000      # Unlimited Position Count
@@ -39,8 +42,8 @@ USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Star
 
 # Trade Management (Basis Points)
 # Buy
-BUY_TP_BPS = 12.5       # User experiment: Reduced by another 2.5 pips (15 -> 12.5)
-BUY_SL_BPS = 30.0   # Restored to 30.0 (Original Validation) from 10.0 (Too tight)
+BUY_TP_BPS = 10.0       # Optimized to 10.0 (Matches Sell TP, Highest Pass Rate)
+BUY_SL_BPS = 40.0   # Optimized to 40.0 (Improved Pass Rate 33% -> 42%)
 
 # Sell
 SELL_TP_BPS = -10.0     # Negative means price drop (profit)
