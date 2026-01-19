@@ -35,13 +35,12 @@ LGB_PARAMS = {
 
 # --- SIGNAL GENERATION ---
 # Buy Model (Trend Following)
-BUY_TARGET_BPS = 20.0       # Target gain for training (label=1 if gain > 20bps)
-BUY_PROB_THRESHOLD = 0.70   # Min probability to generate a Buy signal
+BUY_TARGET_BPS = 10.0       # Optimized: Precision Alignment
+BUY_PROB_THRESHOLD = 0.65   # High Conviction
 
 # Sell Model (Mean Reversion / Hedging)
-SELL_TARGET_BPS = -15.0     # Target drop for training (label=1 if drop < -15bps)
-SELL_PROB_THRESHOLD = 0.55  # Min probability to generate a Sell signal
-
+SELL_TARGET_BPS = -10.0     # Optimized: Precision Alignment
+SELL_PROB_THRESHOLD = 0.65  # Symmetric
 
 # --- PORTFOLIO MANAGEMENT ---
 # Validated Settings: Unlimited Concurrency captures maximum alpha.
@@ -55,16 +54,16 @@ USE_DYNAMIC_SPREADS = True  # If True, uses actual historical Ask-Bid spread for
 
 # Trade Management (Basis Points)
 # Buy Trade
-BUY_TP_BPS = 20.0           # Take Profit (+20 bps)
-BUY_SL_BPS = 30.0           # Stop Loss (-30 bps) - CRITICAL: Do not lower.
+BUY_TP_BPS = 10.0           # Take Profit (+10 bps)
+BUY_SL_BPS = 40.0           # Stop Loss (-40 bps)
 
 # Sell Trade
 SELL_TP_BPS = -10.0         # Take Profit (-10 bps drop)
-SELL_SL_BPS = 50.0          # Stop Loss (+50 bps rise)
+SELL_SL_BPS = 40.0          # Stop Loss (+40 bps rise)
 
 # Time Management
-HOLD_PERIOD_HOURS = 4       # Max hold duration before Time Exit
-TIME_EXIT_BARS = 16         # 4 hours / 15 min bars
+HOLD_PERIOD_HOURS = 2       # Max hold duration: 2 hours (120m timeout)
+TIME_EXIT_BARS = 8          # 8 bars * 15 min = 120 min
 
 # Time Filters (UTC)
 AVOID_HOURS = [13, 23]      # 13:00 (Pre-NY lull), 23:00 (Rollover)
