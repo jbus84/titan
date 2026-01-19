@@ -1,20 +1,22 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
 
-# Virtual environments
-.venv
-venv/
-
-# Data files (not code)
-/data/
+# Data
+data/
 *.parquet
-*.dbn.zst
+*.csv
+!src/ftmo/news_calendar_2025.csv
 
 # Logs
+logs/
 *.log
-training_log.txt
+
+# Pyenv
+.venv/
+__pycache__/
+*.pyc
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
