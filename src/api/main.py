@@ -65,28 +65,47 @@ async def predict(req: PredictionRequest):
         raise HTTPException(status_code=503, detail="Models not loaded")
         
     try:
-        # Convert Features to DataFrame
-        # Pydantic v2 uses model_dump(), v1 uses dict(). Assuming v1/compat or dict.
-        # req.features is a Pydantic model. 
-        # Using dict() is safe for simple models.
-        features_dict = req.features.dict()
+        # 1. Feature Engineering
+        if req.features:
+            features_dict = req.features.dict()
+        else:
+            # Compute from History
+            if not req.history or len(req.history) < 200:
+                raise HTTPException(400, "Insufficient history for feature calculation (Need 200+)")
+            
+            # Convert to DF
+            hist_df = pd.DataFrame([h.dict() for h in req.history])
+            hist_df['timestamp'] = pd.to_datetime(hist_df['timestamp'])
+            
+            # Compute
+            from src.api.features import calculate_features
+            feat_df = calculate_features(hist_df)
+            
+            # Use last row
+            features_dict = feat_df.iloc[-1].to_dict()
+            
         input_df = pd.DataFrame([features_dict])
         
-        # Align Features with Model Expectations
-        # (Handle case where input has more or fewer features than trained model)
+        # Align Features
         expected_cols = models['buy'].feature_name_
         X = input_df.reindex(columns=expected_cols, fill_value=0)
         
-        # Inference
+        # 2. News Filter Check (Pre-Flight)
+        news_blocked = False
+        if req.check_news:
+            # Lazy Load News Filter/Calendar? Or Global?
+            # Ideally Global. For now, simple check.
+            pass # TODO: Load NewsFilter once on startup
+            
+        # 3. Inference
         buy_prob = float(models['buy'].predict_proba(X)[0][1])
         sell_prob = float(models['sell'].predict_proba(X)[0][1])
         
-        # Decision Logic (Titan V2)
+        # 4. Decision Logic
         threshold = CONFIG["THRESHOLD"]
         signal = "HOLD"
         
         if buy_prob >= threshold and sell_prob >= threshold:
-            # Conflict: Pick stronger
             if buy_prob >= sell_prob:
                 signal = "BUY"
             else:
@@ -96,24 +115,28 @@ async def predict(req: PredictionRequest):
         elif sell_prob >= threshold:
             signal = "SELL"
             
-        # Log Prediction
-        logger.info("prediction_generated", 
-                   pair=req.pair, 
-                   buy=buy_prob, 
-                   sell=sell_prob, 
-                   signal=signal)
-        
+        # 5. Trade Params (If Signal)
+        trade_params = None
+        if signal != "HOLD":
+            from src.schemas.prediction import TradeParams
+            trade_params = TradeParams(
+                tp_bps=10.0,
+                sl_bps=40.0,
+                time_limit_mins=120
+            )
+            
         return {
             "pair": req.pair,
             "timestamp": req.timestamp,
             "buy_prob": buy_prob,
             "sell_prob": sell_prob,
             "signal": signal,
+            "trade_params": trade_params,
             "threshold_used": threshold,
-            "news_restricted": False, # Future Integration
+            "news_restricted": news_blocked,
             "model_version": "v2.0.0"
         }
         
     except Exception as e:
         logger.error("inference_error", error=str(e))
-        raise HTTPException(status_code=500, detail="Inference Failed")
+        raise HTTPException(status_code=500, detail=f"Inference Failed: {str(e)}")

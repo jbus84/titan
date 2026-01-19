@@ -34,13 +34,14 @@ graph TD
 
 ### Phase 1: The Serving Layer (FastAPI)
 **Goal**: Create an API that generates identical predictions to the verification scripts.
-*   [ ] **Setup**: Project structure (`src/api`, `src/schemas`).
-*   [ ] **Schemas**: Define `PredictionRequest` (OHLC + Features) and `PredictionResponse` (Probs + Signal).
-*   [ ] **Model Loader**: Singleton pattern to load `production_model.pkl` into memory on startup.
-*   [ ] **Endpoint `/predict`**:
-    *   Input: `features` (JSON).
-    *   Logic: `model.predict_proba`.
-    *   Output: `{"buy_prob": 0.xx, "sell_prob": 0.xx, "threshold": 0.65}`.
+*   [x] **Setup**: Project structure (`src/api`, `src/schemas`).
+*   [x] **Schemas**: Define `PredictionRequest` (OHLC + Features) and `PredictionResponse` (Probs + Signal + TradeParams).
+*   [x] **Model Loader**: Singleton pattern to load `production_model.pkl` into memory on startup.
+*   [x] **Feature Engine**: Implement `src/api/features.py` using `pandas-ta` to compute features from raw OHLC history.
+*   [x] **Endpoint `/predict`**:
+    *   Input: `history` (List[OHLC]) OR `features` (JSON).
+    *   Logic: Compute Features -> Models -> Rules -> Output.
+    *   Output: `{"signal": "BUY", "trade_params": {"tp": 10, "sl": 40, "time_limit_mins": 120}}`.
 *   [ ] **Endpoint `/health`**: Check if model is loaded.
 *   [ ] **News Filter Integration**: API should optionally check News Filter or Client handles it?
     *   *Decision*: API should be pure Model. News Filter is a "Pre-Flight" check. However, for a "Complete System", the API can offer a `/check-news` endpoint or encompass it. Let's make `/predict` allow a `check_news=True` flag.

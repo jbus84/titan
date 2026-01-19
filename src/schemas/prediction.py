@@ -22,11 +22,34 @@ class TitanFeatures(BaseModel):
     class Config:
         extra = "ignore" # Allow extra fields but ignore them
 
+class OHLCBar(BaseModel):
+    timestamp: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+
 class PredictionRequest(BaseModel):
     pair: str = Field(..., example="EURUSD")
     timestamp: datetime = Field(..., description="Time of signal generation (UTC)")
-    features: TitanFeatures
+    
+    # Either Features OR History must be provided
+    features: Optional[TitanFeatures] = None
+    history: Optional[List[OHLCBar]] = Field(None, description="Recent 15m OHLC bars (Min 200)")
+    
     check_news: bool = Field(True, description="Whether to apply News Filter check")
+
+    @validator('history')
+    def validate_input(cls, v, values):
+        if v is None and values.get('features') is None:
+            raise ValueError('Must provide either features or history')
+        return v
+
+class TradeParams(BaseModel):
+    tp_bps: float = Field(..., description="Take Profit in Basis Points")
+    sl_bps: float = Field(..., description="Stop Loss in Basis Points")
+    time_limit_mins: int = Field(120, description="Time Exit (Minutes)")
 
 class PredictionResponse(BaseModel):
     pair: str
@@ -34,6 +57,9 @@ class PredictionResponse(BaseModel):
     buy_prob: float = Field(..., description="Probability of Buy Signal")
     sell_prob: float = Field(..., description="Probability of Sell Signal")
     signal: Literal["BUY", "SELL", "HOLD"] = Field(..., description="Final Decision")
+    
+    # Execution Parameters (Only present if Signal != HOLD)
+    trade_params: Optional[TradeParams] = None
     
     # Metadata
     news_restricted: bool = Field(False, description="True if blocked by NFP/CPI/FOMC")
