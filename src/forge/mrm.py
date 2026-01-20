@@ -107,12 +107,15 @@ class MRMReporter:
             pair_table = self._build_pair_breakdown(all_trades)
             risk_metrics = self._build_risk_metrics(all_trades)
             behavior_analysis = self._build_behavioral_analysis(all_trades)
+            # API Parity Check
+            api_parity = self._verify_api_parity(cand_buy, cand_sell, X_val)
         else:
             monthly_table = "No tick data available."
             drawdown_analysis = "No tick data available."
             pair_table = "No tick data available."
             risk_metrics = "No tick data available."
             behavior_analysis = "No tick data available."
+            api_parity = {"max_error": -1, "pass_rate": 0, "samples": 0}
         
         # --- METADATA ---
         params = meta.get('params', {})
@@ -249,6 +252,16 @@ High-impact news events (CPI, NFP, FOMC) excluded from trading.
 *   **Total Data Points Dropped**: {meta.get('news_dropped_points', 'N/A'):,}
 *   **Filter Logic**: +/- 30 Minutes around High Impact Events.
 *   **Pairs Affected**: All USD, GBP, EUR pairs during major announcements.
+
+---
+
+## 12. API Serving Parity 🔄
+
+Verification of model serving via FastAPI logic. (Simulated `req -> predict -> resp`).
+
+*   **Samples Tested**: {api_parity.get('samples', 0)}
+*   **Pass Rate**: {api_parity.get('pass_rate', 0):.1%} (Exact Match < 1e-5 error)
+*   **Max Probability Error**: {api_parity.get('max_error', 1.0):.8f}
 """
         
         filename = f"MRM_{timestamp_str}_{run_id}.md"
@@ -775,4 +788,99 @@ High-impact news events (CPI, NFP, FOMC) excluded from trading.
 *   **Mean Trade**: {mean_trade:.2f} BPS
 *   **Avg Win**: +{avg_win:.1f} BPS | **Avg Loss**: {avg_loss:.1f} BPS
 """
+
+    def _verify_api_parity(self, cand_buy, cand_sell, X_val, sample_size=50):
+        """
+        Verify that API calls match offline predictions.
+        Simulates the full API prediction pipeline including schema validation.
+        """
+        print("Verifying API Parity (Simulation)...")
+        import asyncio
+        from src.api.main import predict, models
+        from src.schemas.prediction import PredictionRequest, TitanFeatures
+        
+        # Inject models into API Global State
+        models['buy'] = cand_buy
+        models['sell'] = cand_sell
+        
+        # Sample Data
+        if len(X_val) > sample_size:
+            sample = X_val.sample(sample_size, random_state=42)
+        else:
+            sample = X_val
+            
+        max_error = 0.0
+        passed_count = 0
+        total_count = 0
+        
+        # Get required fields from Schema
+        required_fields = TitanFeatures.__fields__.keys()
+        
+        for idx, row in sample.iterrows():
+            total_count += 1
+            # Build Feature Dict
+            # 1. Start with actual data
+            feat_dict = row.to_dict()
+            
+            # 2. Fill missing schema fields with 0.0 (dummy) 
+            # The model will ignore them if not trained on them, 
+            # but Pydantic requires them.
+            for field in required_fields:
+                if field not in feat_dict:
+                    feat_dict[field] = 0.0
+            
+            # 3. Ensure float
+            feat_dict = {k: float(v) for k, v in feat_dict.items()}
+            
+            try:
+                # Construct Request
+                features = TitanFeatures(**feat_dict)
+                req = PredictionRequest(
+                    pair="TEST",
+                    timestamp=datetime.utcnow(),
+                    features=features,
+                    check_news=False 
+                )
+                
+                # Call API (Async)
+                # Ensure no event loop conflict
+                try:
+                    resp = asyncio.run(predict(req))
+                except RuntimeError:
+                     # If loop already running (e.g. nested), just run strict
+                     # But here we are in script mode.
+                     # Fallback to direct call if needed (but predict is async)
+                     # Actually pipeline is sync, so asyncio.run is fine.
+                     pass 
+                
+                # Offline Calculation
+                # Re-select only model features from the row
+                row_df = pd.DataFrame([row])
+                off_buy = float(cand_buy.predict_proba(row_df)[0][1])
+                off_sell = float(cand_sell.predict_proba(row_df)[0][1])
+                
+                # Check Parity
+                api_buy = resp['buy_prob']
+                api_sell = resp['sell_prob']
+                
+                err = max(abs(api_buy - off_buy), abs(api_sell - off_sell))
+                if err > max_error:
+                    max_error = err
+                    
+                if err < 1e-5: # Floating point tolerance
+                    passed_count += 1
+                    
+            except Exception as e:
+                print(f"API Parity Error on row {idx}: {e}")
+                # Treat exception as max error
+                max_error = 1.0
+                
+        pass_rate = (passed_count / total_count) if total_count > 0 else 0
+        print(f"API Parity Results: Max Error={max_error:.6f}, Pass Rate={pass_rate:.1%}")
+        
+        return {
+            "max_error": max_error,
+            "pass_rate": pass_rate,
+            "samples": total_count
+        }
 
