@@ -22,7 +22,8 @@ def run_forge_pipeline(force_promote=False, params=None):
     
     # 1. Train
     trainer = TitanTrainer()
-    meta = trainer.train_candidate(params=params)
+    # CRITICAL: Prevent leakage by training ONLY on history (Pre-2025)
+    meta = trainer.train_candidate(dataset_end_date="2025-01-01", params=params)
     run_id = meta['run_id']
     meta_path = os.path.join(trainer.model_dir, f"candidate_{run_id}_meta.json")
     

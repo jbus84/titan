@@ -83,12 +83,13 @@ class MRMReporter:
         print("Running Tick-Level Simulation (Definitive Performance)...")
         all_trades = []
         if val_df is not None and len(val_df) > 0:
-            buy_tick, buy_trades = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
-            sell_tick, sell_trades = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
+            buy_tick, buy_trades_dict = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
+            sell_tick, sell_trades_dict = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
             
             # Use 0.65 threshold trades for detailed analytics
-            buy_trades_65 = [t for t in buy_trades if t.get('prob', 0) >= 0.65]
-            sell_trades_65 = [t for t in sell_trades if t.get('prob', 0) >= 0.65]
+            t_key = 0.65
+            buy_trades_65 = buy_trades_dict.get(t_key, [])
+            sell_trades_65 = sell_trades_dict.get(t_key, [])
             all_trades = buy_trades_65 + sell_trades_65
         else:
             buy_tick = "Data Missing"
@@ -461,6 +462,7 @@ Top features (Buy Model).
         executed = [c for c in all_candidates if 'sim_exit_time' in c]
         print(f"  Executed: {len(executed)}")
         
+        trades_by_threshold = {}
         for t in thresholds:
             # Filter by threshold
             signals = [c for c in executed if c['prob'] >= t]
@@ -503,8 +505,9 @@ Top features (Buy Model).
             net_pnl = gross_pnl - costs
             
             rows.append(f"| {t:.2f} | {n_trades:,} | {win_rate:.1%} | {gross_pnl:,.0f} | {net_pnl:,.0f} |")
+            trades_by_threshold[t] = final_trades
             
-        return "\n".join(rows), final_trades  # Return trades for further analysis
+        return "\n".join(rows), trades_by_threshold  # Return dict of trades
 
     def _build_monthly_breakdown(self, trades):
         """Build monthly PnL breakdown from tick simulation trades."""

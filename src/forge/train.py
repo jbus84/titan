@@ -91,6 +91,9 @@ class TitanTrainer:
         full_df = self.load_data()
         
         if dataset_end_date:
+            if isinstance(dataset_end_date, str):
+                dataset_end_date = pd.to_datetime(dataset_end_date).tz_localize('UTC') if pd.to_datetime(dataset_end_date).tz is None else pd.to_datetime(dataset_end_date)
+            # Polars needs standard datetime or compatible type
             full_df = full_df.filter(pl.col('timestamp') < dataset_end_date)
             
         pdf_train = full_df.to_pandas()
