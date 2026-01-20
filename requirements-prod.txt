@@ -1,0 +1,21 @@
+
+# Core API
+fastapi
+uvicorn
+pydantic
+pydantic-settings
+structlog
+httpx
+
+# Data & ML
+numpy
+pandas
+polars
+pandas-ta
+lightgbm
+joblib
+scikit-learn
+
+# Utilities
+python-dotenv
+pyyaml

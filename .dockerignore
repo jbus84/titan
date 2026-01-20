@@ -1,0 +1,18 @@
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.env
+.DS_Store
+.git/
+.gitignore
+.vscode/
+.idea/
+notebooks/
+tests/
+data/
+# Don't bake models into image, mount them
+models/

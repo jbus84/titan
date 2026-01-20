@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  titan-api:
+    build: .
+    container_name: titan-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # Data Persistence
+      - ./data:/app/data:ro  # Read-only access to historical data
+      - ./models:/app/models # Read-write for Forge (retraining)
+    environment:
+      - MODEL_DIR=/app/models
+      - DATA_DIR=/app/data
+      - THRESHOLD=0.65
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Optional: Titan Forge Scheduler (Cron)
+  # Could be a separate service running the pipeline periodically
+  # titan-forge:
+  #   build: .
+  #   command: python src/forge/pipeline.py
+  #   volumes: ...
