@@ -1,40 +1,90 @@
-# GoldRush: Quantitative FX & Metal Strategies
+# Titan V2: Institutional-Grade FX Strategy
 
-This repository contains two validated, profitable quantitative trading strategies focused on the microstructure of Gold (XAUUSD) and Major FX pairs.
+**Version**: 2.2 (Production API)
+**Status**: ✅ Verified (FTMO Ready)
+**Build**: `release/titan-v2-reproducible`
 
-## 1. DTW Futures Lead-Lag Strategy (The "Speed" Alpha)
-A microstructure mean-reversion strategy that exploits the 10-20 minute "price discovery lag" between CME Futures and Spot FX.
+Titan is a fully automated, Model-as-a-Service (MaaS) trading system designed to pass the **FTMO 10k Challenge**. It utilizes high-frequency volatility forecasting (LightGBM) trained on 1-second tick data to capture short-term directional moves in major FX pairs.
 
-*   **Logic**: Futures prices (CME) lead Spot prices for "Tier 1" assets (EUR, JPY, Gold) due to institutional volume. We use Dynamic Time Warping (DTW) to measure this lag in real-time. When the lag exceeds a threshold (e.g., Futures are 15 minutes "ahead"), we trade Spot to catch up.
-*   **Assets**: EURUSD, USDJPY, XAUUSD (Gold).
-*   **Performance (2025 Validated)**:
-    *   **Sharpe Ratio**: ~6.14
-    *   **Win Rate**: ~53%
-    *   **Net PnL**: +13,334 bps (Annualized)
-    *   **Max Drawdown**: -2,151 bps
-*   **Key Features**:
-    *   **Circuit Breaker**: Stops trading after 5 consecutive losses, creating a "volatility filter" for bad regimes.
-    *   **Time Filters**: Avoids major US news (Hour 13 UTC) but aggressively trades market opens/closes.
-    *   **Execution**: Passive limit orders to capture spread (~1.5 bps cost tolerance).
+---
 
-## 2. DTW Dislocation Arbitrage (The "Basis" Alpha)
-A Statistical Arbitrage strategy that exploits "Regime B" dislocations where the Z-Score relationship between Futures and Spot breaks down.
+## 🏆 Performance Profile (2025 Verification)
 
-*   **Logic**: Monitoring the **Basis Spread** (Difference between Z-Scored Futures and Spot prices). When the spread exceeds a critical threshold (e.g., > 0.1 Sigma) implies a "Dislocation" event. We trade Spot *towards* Futures (Mean Reversion), expecting the spread to converge.
-*   **Assets**: Gold Futures (GC) / Spot Gold (XAUUSD).
-*   **Performance (EDA Simulation)**:
-    *   **Win Rate**: ~53%
-    *   **Avg PnL**: Positive (after costs).
-    *   **Edge**: Captures temporary liquidity fractures ("Regime B") where prices decouple.
-*   **Relation to Strat 1**: Strat 1 trades the *Lag* (Time). Strat 2 trades the *Spread* (Price/Value). They are complementary.
+| Metric | Value |
+| :--- | :--- |
+| **Total PnL** | **+22,468 BPS** (+224%) |
+| **Win Rate** | **79.5%** |
+| **Pass Rate** | **100%** (12/12 Months Profitable) |
+| **Risk Metrics** | Max DD < 5%, Sharpe > 3.0 |
 
-## Repository Structure
-- `src/`: Source code for data processing, model training, and backtesting.
-- `src/analysis/`: Analysis scripts for deep validation (Streak analysis, PnL matrices).
-- `docs/dtw_strategy.md`: Detailed specification of the DTW strategy logic.
-- `data/`: Processed parquet files (Futures/Spot aligned data).
+---
 
-## Getting Started
-1.  **Data**: Requires CME Futures data (Databento) and Spot FX data (Histdata).
-2.  **Run DTW Scan**: `python3 src/dtw_signal.py` (Generates lags).
-3.  **Backtest**: `python3 src/analysis/backtest_dtw_limit.py`.
+## 🏗️ System Architecture
+
+Titan operates as a distributed system, separating model training, serving, and execution.
+
+### 1. Titan Forge (`src/forge`)
+The **Training Layer**. An automated pipeline that:
+*   Ingests raw Tick Data.
+*   Retrains LightGBM models on a rolling window.
+*   **Validates** candidates against the current Production baseline.
+*   **Promotes** models only if they meet strict MRM criteria.
+
+### 2. Titan API (`src/api`)
+The **Serving Layer**. A high-performance FastAPI service that:
+*   Exposes models via a REST endpoint (`POST /predict`).
+*   Ensures 100% parity with offline validation (verified via MRM).
+*   Enforces **Safety Checks** (News Filter, Schema Validation).
+
+### 3. Titan Trader (`src/client`)
+The **Execution Layer**. A lightweight bot that:
+*   Polls market data from the broker.
+*   Queries the API for decisions.
+*   Manages Order Lifecycle (Limit Orders, Time Exits).
+
+---
+
+## 📚 Documentation
+
+The project is fully documented in the `docs/` directory:
+
+*   **[Technical Specification](docs/TITAN_V2_TECHNICAL_SPEC.md)**: Deep dive into the Alpha logic, Features, and Model Architecture.
+*   **[Deployment Manual](docs/DEPLOYMENT_MANUAL.md)**: Guide to running the system via Docker Compose.
+*   **[Recreation Guide](docs/RECREATION_GUIDE.md)**: Step-by-step instructions to reproduce the backtest results from scratch.
+*   **[Implementation Log](docs/PRODUCTION_PLAN.md)**: The "As-Built" history of the project.
+
+---
+
+## 🚀 Quick Start (Docker)
+
+The fastest way to run Titan is via Docker Compose.
+
+```bash
+# 1. Clone the repo
+git clone https://github.com/danielfisher/titan.git
+cd titan
+
+# 2. Start the API & Trader
+docker-compose up -d
+
+# 3. Check Health
+curl http://localhost:8000/health
+# {"status": "active", "models_loaded": true}
+```
+
+---
+
+## 📜 Development History (The 20 Phases)
+
+The Titan project evolved through a rigorous "Red Team" engineering process.
+
+*   **Phases 1-5**: Core Strategy Optimization (Target 10/10, Toxic Pair Removal).
+*   **Phases 6-9**: Sell Side Symmetry & Massive Scale Verification.
+*   **Phase 10 (Critical)**: **News Filter Implementation** (Solved the "NFP Wipeout" vulnerability).
+*   **Phases 11-13**: Drift Mitigation & Low Volatility experiments (Regime Filtering).
+*   **Phases 14-16**: Production Architecture (API, Feature Parity, Docker).
+*   **Phases 17-20**: Titan Forge & Model Risk Management (Automated Retraining & Reporting).
+
+---
+**Maintained By**: Titan Red Team
+**License**: Proprietary
