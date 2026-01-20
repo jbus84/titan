@@ -48,10 +48,10 @@ The **Execution Layer**. A lightweight bot that:
 
 The project is fully documented in the `docs/` directory:
 
-*   **[Technical Specification](docs/TITAN_V2_TECHNICAL_SPEC.md)**: Deep dive into the Alpha logic, Features, and Model Architecture.
-*   **[Deployment Manual](docs/DEPLOYMENT_MANUAL.md)**: Guide to running the system via Docker Compose.
-*   **[Recreation Guide](docs/RECREATION_GUIDE.md)**: Step-by-step instructions to reproduce the backtest results from scratch.
-*   **[Implementation Log](docs/PRODUCTION_PLAN.md)**: The "As-Built" history of the project.
+*   **[Technical Specification](docs/core/01_TECHNICAL_SPEC.md)**: Deep dive into the Alpha logic, Features, and Model Architecture.
+*   **[Deployment Manual](docs/ops/01_DEPLOYMENT_MANUAL.md)**: Guide to running the system via Docker Compose.
+*   **[Recreation Guide](docs/ops/02_RECREATION_GUIDE.md)**: Step-by-step instructions to reproduce the backtest results from scratch.
+*   **[Implementation Log](docs/core/02_IMPLEMENTATION_LOG.md)**: The "As-Built" history of the project.
 
 ---
 

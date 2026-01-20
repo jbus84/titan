@@ -1,2 +1,0 @@
-,failed,fail_reason,final_balance,max_daily_loss,max_total_loss,min_equity,max_peak_valley_dd,max_exposure_lots,avg_risk_pct,trade_count,lot_size,first_fail_dt,first_target_hit_dt
-0,False,None,20121.26335156725,440.68729012685435,138.36148091793075,9861.63851908207,913.824204321696,2.5,0.11727554979723476,16604,0.05,,2025-02-03 12:56:20.664000+00:00
