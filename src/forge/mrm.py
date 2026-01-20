@@ -101,11 +101,13 @@ class MRMReporter:
             drawdown_analysis = self._build_drawdown_analysis(all_trades)
             pair_table = self._build_pair_breakdown(all_trades)
             risk_metrics = self._build_risk_metrics(all_trades)
+            behavior_analysis = self._build_behavioral_analysis(all_trades)
         else:
             monthly_table = "No tick data available."
             drawdown_analysis = "No tick data available."
             pair_table = "No tick data available."
             risk_metrics = "No tick data available."
+            behavior_analysis = "No tick data available."
         
         # --- METADATA ---
         params = meta.get('params', {})
@@ -220,10 +222,28 @@ Sorted by Net PnL (descending).
 
 ---
 
-## 9. Key Drivers
+## 9. Behavioral Analysis 🧠
+
+Psychological and efficiency metrics.
+
+{behavior_analysis}
+
+---
+
+## 10. Key Drivers
 Top features (Buy Model).
 
 {buy_imp}
+
+---
+
+## 11. News Filter Analysis 📰
+
+High-impact news events (CPI, NFP, FOMC) excluded from trading.
+
+*   **Total Data Points Dropped**: {meta.get('news_dropped_points', 'N/A'):,}
+*   **Filter Logic**: +/- 30 Minutes around High Impact Events.
+*   **Pairs Affected**: All USD, GBP, EUR pairs during major announcements.
 """
         
         filename = f"MRM_{timestamp_str}_{run_id}.md"
@@ -617,6 +637,83 @@ Top features (Buy Model).
             rows.append(f"| {p} | {d['count']:,} | {wr:.1%} | {d['net']:,.0f} |")
             
         return "\n".join(rows)
+
+    def _build_behavioral_analysis(self, trades):
+        """Analyze trading behavior: Duration, Streaks, Expectancy."""
+        if not trades:
+            return "No trades to analyze."
+            
+        # 1. Duration Analysis
+        win_durations = []
+        loss_durations = []
+        
+        # 2. Streak Analysis
+        streaks = []
+        current_streak = 0
+        current_type = None # 'W' or 'L'
+        
+        # 3. Expectancy
+        pnls = []
+        
+        for t in sorted(trades, key=lambda x: x['time']):
+            # Duration
+            entry = t['time']
+            exit_time = t.get('sim_exit_time')
+            if entry and exit_time:
+                # Ensure timezone consistency
+                if hasattr(entry, 'tzinfo') and entry.tzinfo is not None:
+                    entry = entry.replace(tzinfo=None)
+                if hasattr(exit_time, 'tzinfo') and exit_time.tzinfo is not None:
+                    exit_time = exit_time.replace(tzinfo=None)
+                    
+                minutes = (exit_time - entry).total_seconds() / 60
+                if t['result'] == 'WIN':
+                    win_durations.append(minutes)
+                else:
+                    loss_durations.append(minutes)
+            
+            # Streak
+            res = 'W' if t.get('gross_pnl_bps', 0) > 0 else 'L'
+            if res == current_type:
+                current_streak += 1
+            else:
+                if current_streak > 0:
+                    streaks.append((current_type, current_streak))
+                current_streak = 1
+                current_type = res
+                
+            # Expectancy
+            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
+            pnls.append(net)
+            
+        # Append last streak
+        if current_streak > 0:
+            streaks.append((current_type, current_streak))
+            
+        # Calc Stats
+        avg_win_time = np.mean(win_durations) if win_durations else 0
+        avg_loss_time = np.mean(loss_durations) if loss_durations else 0
+        
+        max_win_streak = max([s[1] for s in streaks if s[0] == 'W'], default=0)
+        max_loss_streak = max([s[1] for s in streaks if s[0] == 'L'], default=0)
+        
+        avg_win = np.mean([p for p in pnls if p > 0]) if any(p > 0 for p in pnls) else 0
+        avg_loss = abs(np.mean([p for p in pnls if p < 0])) if any(p < 0 for p in pnls) else 0
+        
+        risk_reward = avg_win / avg_loss if avg_loss > 0 else 0
+        win_rate = len([p for p in pnls if p > 0]) / len(pnls) if pnls else 0
+        expectancy = (win_rate * risk_reward) - (1 - win_rate)
+        
+        # SQN = sqrt(N) * Expectancy
+        sqn = np.sqrt(len(pnls)) * expectancy
+        
+        return f"""
+*   **Avg Hold Time**: Wins {avg_win_time:.1f}m | Losses {avg_loss_time:.1f}m
+*   **Max Consecutive**: Wins {max_win_streak} | Losses {max_loss_streak}
+*   **Risk:Reward Ratio**: 1:{risk_reward:.2f}
+*   **Expectancy**: {expectancy:.2f} R
+*   **SQN**: {sqn:.2f} {'(Easy Trade)' if sqn > 3 else '(Average)' if sqn > 2 else '(Hard)'}
+"""
 
     def _build_risk_metrics(self, trades):
         """Calculate risk-adjusted metrics using DAILY PnL (correct methodology)."""
