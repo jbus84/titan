@@ -2,6 +2,7 @@ from src.forge.train import TitanTrainer
 from src.forge.validate import TitanValidator
 from src.forge.promote import TitanPromoter
 from src.forge.mrm import MRMReporter
+from src.ftmo.news_filter import NewsFilter
 import joblib
 import pandas as pd
 import json
@@ -40,12 +41,18 @@ def run_forge_pipeline(force_promote=False, params=None):
     prod_buy_path = os.path.join(validator.model_dir, "prod_buy.joblib")
     prod_buy = joblib.load(prod_buy_path) if os.path.exists(prod_buy_path) else None
     
+    # Load Data and Apply News Filter
     full_df = validator.trainer.load_data()
+    print("Applying News Filter...")
+    news_filter = NewsFilter()
+    full_df = news_filter.apply_filter(full_df)
+    
     val_df = full_df.filter(pd.to_datetime(full_df['timestamp']) >= pd.to_datetime("2025-01-01")).to_pandas()
     X_val = val_df[meta['features']].fillna(0)
     y_buy = (val_df['target_max_gain'] >= cfg.BUY_TARGET_BPS).astype(int)
     
-    report_path = reporter.generate_report(cand_buy, prod_buy, X_val, y_buy, meta, is_valid)
+    # Pass Full DF (with news_restricted) to Reporter
+    report_path = reporter.generate_report(cand_buy, prod_buy, X_val, y_buy, meta, is_valid, val_df=val_df)
     
     if is_valid or force_promote:
         if force_promote:
