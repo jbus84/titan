@@ -13,8 +13,8 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../s
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/analysis')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/ftmo')))
 
-import titan_config as cfg
-import ftmo_config as ftmo_cfg
+from src.core import titan_config as cfg
+from src.core import ftmo_config as ftmo_cfg
 from ftmo_sim import precompute_trade_outcomes
 
 # Override TICK_ROOT to local data directory

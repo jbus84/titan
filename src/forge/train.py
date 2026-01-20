@@ -13,7 +13,7 @@ import uuid
 # Config Imports
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 import src.analysis.titan_config as cfg
-import src.ftmo.ftmo_config as ftmo_cfg
+import src.core.ftmo_config as ftmo_cfg
 
 class TitanTrainer:
     """

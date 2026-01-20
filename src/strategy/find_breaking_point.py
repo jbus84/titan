@@ -8,7 +8,7 @@ import sys
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 
-import ftmo_config as cfg
+from src.core import ftmo_config as cfg
 from ftmo_sim import precompute_trade_outcomes, reconstruct_equity
 
 def find_breaking_point():

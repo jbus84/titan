@@ -4,10 +4,10 @@ import pandas as pd
 import os
 import sys
 from datetime import datetime, timezone
-import ftmo_config as cfg
+from src.core import ftmo_config as cfg
 # Add analysis path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
-import titan_config as t_cfg
+from src.core import titan_config as t_cfg
 from ftmo_sim import precompute_trade_outcomes, reconstruct_equity
 
 def run_monthly_ev_test(lot_sizes):

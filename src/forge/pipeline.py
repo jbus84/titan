@@ -2,7 +2,7 @@ from src.forge.train import TitanTrainer
 from src.forge.validate import TitanValidator
 from src.forge.promote import TitanPromoter
 from src.forge.mrm import MRMReporter
-from src.ftmo.news_filter import NewsFilter
+from src.strategy.news_filter import NewsFilter
 import polars as pl
 import joblib
 import pandas as pd

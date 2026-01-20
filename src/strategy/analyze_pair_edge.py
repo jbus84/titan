@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-import ftmo_config as cfg
+from src.core import ftmo_config as cfg
 from ftmo_sim import precompute_trade_outcomes, get_usd_conversion_rate
 
 def analyze_pair_edge():

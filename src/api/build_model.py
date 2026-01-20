@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 
-import titan_config as cfg
+from src.core import titan_config as cfg
 import ftmo.ftmo_config as ftmo_cfg
 
 def build_production_models():

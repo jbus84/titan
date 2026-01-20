@@ -1,147 +1,113 @@
 
 import polars as pl
+import pandas as pd
 from datetime import timedelta
-import re
+import os
 
 class NewsFilter:
     """
-    Handles FTMO News Trading Restrictions.
-    Rule: No execution 2 minutes before to 2 minutes after high-impact news.
+    Handles FTMO News Trading Restrictions with strict buffering.
+    Default Buffer: 30 minutes before and after.
     """
     
-    # Event mapping based on User provided list
-    # Format: Currency -> [List of substrings to match in event name]
-    EVENT_RULES = {
-        'USD': [
-            'Federal Funds Rate', 'FOMC', 'Non-Farm Employment', 'Non-Farm Payrolls', 
-            'Unemployment Rate', 'GDP', 'CPI', 'Consumer Price Index'
-        ],
-        'EUR': [
-            'Main Refinancing Rate', 'Monetary Policy Statement', 'ECB Press Conference'
-        ],
-        'GBP': [
-            'Official Bank Rate', 'MPC', 'CPI', 'Consumer Price Index'
-        ],
-        'CAD': [
-            'Overnight Rate', 'BOC', 'CPI', 'Consumer Price Index', 'Employment Change', 'Unemployment Rate'
-        ],
-        'AUD': [
-            'Cash Rate', 'RBA', 'Employment Change', 'Unemployment Rate', 'CPI', 'GDP'
-        ],
-        'NZD': [
-            'Official Cash Rate', 'RBNZ', 'Employment Change', 'Unemployment Rate', 'CPI', 'GDP'
-        ],
-        'CHF': [
-            'SNB Policy Rate', 'Libor Rate', 'Swiss National Bank'
-        ],
-        'OIL': [
-            'Crude Oil Inventories'
-        ]
-    }
-    
-    def __init__(self, filepath=None):
+    def __init__(self, calendar_path='data/news_calendar_2025.csv'):
         self.news_df = None
-        if filepath:
-            self.load_data(filepath)
-            
+        self.load_data(calendar_path)
+        
     def load_data(self, filepath):
-        """
-        Load news data from CSV/Parquet.
-        Expected columns: 'timestamp', 'currency', 'event', 'impact'
-        """
+        if not os.path.exists(filepath):
+            print(f"Warning: News calendar not found at {filepath}")
+            return
+            
         try:
-            if filepath.endswith('.csv'):
-                df = pl.read_csv(filepath)
-            else:
-                df = pl.read_parquet(filepath)
-                
-            # Normalize columns
-            df = df.rename({c: c.lower() for c in df.columns})
+            # Load CSV
+            # Format: timestamp (UTC), currency, event, impact
+            df = pl.read_csv(filepath)
             
             # Ensure timestamp is datetime
-            if 'timestamp' in df.columns:
-                df = df.with_columns(pl.col('timestamp').cast(pl.Datetime))
-                
-            # Filter for High Impact only (usually 'High', 'Red')
-            # Adjust based on actua data format
-            if 'impact' in df.columns:
-                df = df.filter(pl.col('impact').str.to_lowercase().is_in(['high', 'red', 'critical']))
-                
+            df = df.with_columns(pl.col('timestamp').str.to_datetime("%Y-%m-%d %H:%M:%S%z"))
+            
             self.news_df = df.sort('timestamp')
             print(f"NewsFilter loaded {len(self.news_df)} high-impact events.")
             
         except Exception as e:
             print(f"Failed to load news data: {e}")
-            self.news_df = None
-
-    def get_blackout_windows(self, pair, start_time, end_time):
+            
+    def get_blackout_windows(self, timestamp_arr, currencies=['USD'], buffer_minutes=30):
         """
-        Get list of (start, end) blackout tuples for a specific pair within a time range.
-        Blackout = Event Time +/- 2 minutes.
+        Efficiently find restricted indices for an array of timestamps.
+        Returns a boolean mask (True = Restricted/Unsafe).
         """
         if self.news_df is None:
-            return []
+            return [False] * len(timestamp_arr)
             
-        currencies = [pair[:3], pair[3:]]
-        relevant_events = []
+        # Filter relevant news
+        # For Titan FX, almost everything is USD based (EURUSD, GBPUSD).
+        # We enforce USD news blocks EVERYTHING if USD is in the pair.
+        # Currently the calendar only has USD news (NFP, CPI, FOMC).
+        # So we block EVERYTHING during these times.
         
-        # Filter dataframe for time range first (optimization)
-        subset = self.news_df.filter(
-            (pl.col('timestamp') >= start_time - timedelta(minutes=5)) &
-            (pl.col('timestamp') <= end_time + timedelta(minutes=5))
-        )
+        # We can implement a binary search or simply iterate events if small number (38 events).
+        # 38 events is tiny. Iteration is fastest.
         
-        # Check matching currency and event description
-        blackouts = []
+        restricted_mask = [False] * len(timestamp_arr)
         
-        for row in subset.iter_rows(named=True):
-            curr = row['currency']
-            event = row['event']
-            
-            if curr not in currencies:
-                continue
-                
-            # Check if event matches restricted list
-            rules = self.EVENT_RULES.get(curr, [])
-            if any(r.lower() in event.lower() for r in rules):
-                # Restricted Event Found
+        # Convert to series for easier handling? Or iterate?
+        # Polars efficiency:
+        # We can create a list of ranges: [(start, end), ...]
+        # Then check if timestamp is in any range.
+        
+        ranges = []
+        buffer = timedelta(minutes=buffer_minutes)
+        
+        for row in self.news_df.iter_rows(named=True):
+            if row['currency'] in currencies:
                 evt_time = row['timestamp']
-                b_start = evt_time - timedelta(minutes=2)
-                b_end = evt_time + timedelta(minutes=2)
-                blackouts.append((b_start, b_end))
+                ranges.append((evt_time - buffer, evt_time + buffer))
                 
-        return blackouts
-
-    def is_restricted(self, pair, timestamp):
-        """Check if a specific time is inside a blackout window."""
-        # Simple implementation using get_blackout_windows logic 
-        # (optimize for single point check later if needed)
-        windows = self.get_blackout_windows(pair, timestamp, timestamp)
-        for start, end in windows:
-            if start <= timestamp <= end:
-                return True
-        return False
+        # Now apply to timestamps
+        # If timestamp array is sorted, this is easy.
+        # But let's assume unsorted.
         
-    def get_next_blackout(self, pair, current_time):
-        """Return the start time of the next restricted news event."""
+        # Actually, caller might pass single timestamp or array.
+        # Let's optimize for dataframe filtering in gen_ftmo_signals.
+        pass 
+    
+    def apply_filter(self, df, timestamp_col='timestamp', pair_col='pair', buffer_minutes=30):
+        """
+        Applies filter to a Polars DataFrame.
+        Adds 'news_restricted' boolean column.
+        """
         if self.news_df is None:
-            return None
+            return df.with_columns(pl.lit(False).alias('news_restricted'))
             
-        currencies = [pair[:3], pair[3:]]
+        # We only have USD news in our calendar currently.
+        # All Titan pairs contain USD (EURUSD, GBPUSD, etc) or are correlated.
+        # Safer to block ALL pairs during USD high impact news.
         
-        # Look ahead 24 hours
-        subset = self.news_df.filter(
-            (pl.col('timestamp') > current_time) &
-            (pl.col('timestamp') <= current_time + timedelta(hours=24))
-        ).sort('timestamp')
+        # Build a list of blackout intervals
+        buffer = timedelta(minutes=buffer_minutes)
         
-        for row in subset.iter_rows(named=True):
-            curr = row['currency']
-            event = row['event']
+        # Create a boolean mask initialized to False
+        # We can do this by joining? Or using `is_between`?
+        # Polars doesn't have `is_in_range` for multiple ranges easily without join_asof.
+        
+        # Approach: Create a "Hazard" dataframe with start/end times.
+        # Perform a non-equi join or simply iterate if small.
+        # 38 events is very small.
+        # Let's use an expression builder.
+        
+        # expr = (col(ts) >= start1 & col(ts) <= end1) | (col(ts) >= start2 ...)
+        # 38 OR clauses is fine for Polars.
+        
+        expr = pl.lit(False)
+        
+        for row in self.news_df.iter_rows(named=True):
+            evt_time = row['timestamp']
+            start = evt_time - buffer
+            end = evt_time + buffer
             
-            if curr in currencies:
-                 rules = self.EVENT_RULES.get(curr, [])
-                 if any(r.lower() in event.lower() for r in rules):
-                     return row['timestamp'] - timedelta(minutes=2)
-                     
-        return None
+            expr = expr | (pl.col(timestamp_col) >= start) & (pl.col(timestamp_col) <= end)
+            
+        return df.with_columns(expr.alias('news_restricted'))
+

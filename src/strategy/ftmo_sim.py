@@ -11,8 +11,8 @@ import random
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 
-import ftmo_config as cfg
-import titan_config as t_cfg
+from src.core import ftmo_config as cfg
+from src.core import titan_config as t_cfg
 
 # Approximate Exchange Rates for 2025 (Refactored for reuse)
 CURRENCY_RATES = {

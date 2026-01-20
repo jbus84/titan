@@ -21,7 +21,7 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import roc_auc_score
 
 # Config Import
-import titan_config as cfg
+from src.core import titan_config as cfg
 
 def get_ftmo_cost(pair, entry_price):
     """Calculate total cost in basis points (Spread + Commission)."""

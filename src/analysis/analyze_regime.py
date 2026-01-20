@@ -10,7 +10,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../s
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/analysis')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/ftmo')))
 
-import titan_config as t_cfg
+from src.core import titan_config as t_cfg
 from ftmo_sim import precompute_trade_outcomes
 
 def analyze_regime():

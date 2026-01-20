@@ -9,13 +9,11 @@ import lightgbm as lgb
 from datetime import datetime, timezone, timedelta
 
 # Add src to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src')))
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/analysis')))
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src/ftmo')))
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
 
-import titan_config as cfg
-import ftmo_config as ftmo_cfg
-from ftmo_sim import precompute_trade_outcomes
+from src.core import titan_config as cfg
+from src.core import ftmo_config as ftmo_cfg
+from src.strategy.ftmo_sim import precompute_trade_outcomes
 
 # Override TICK_ROOT to local data directory
 cfg.TICK_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../data'))

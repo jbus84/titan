@@ -9,7 +9,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../ftmo')))
 
-import titan_config as t_cfg
+from src.core import titan_config as t_cfg
 from ftmo_sim import reconstruct_equity, precompute_trade_outcomes
 
 def simulate_news_impact():
