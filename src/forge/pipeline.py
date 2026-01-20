@@ -1,21 +1,26 @@
 from src.forge.train import TitanTrainer
 from src.forge.validate import TitanValidator
 from src.forge.promote import TitanPromoter
+from src.forge.mrm import MRMReporter
+import joblib
+import pandas as pd
 import json
 import os
+import src.analysis.titan_config as cfg
 
-def run_forge_pipeline(force_promote=False):
+def run_forge_pipeline(force_promote=False, params=None):
     """
     Executes the full Titan Forge lifecycle:
     1. Train Candidate
     2. Validate Candidate
-    3. Promote to Production (if valid)
+    3. Generate MRM Report
+    4. Promote to Production (if valid)
     """
     print("=== TITAN FORGE START ===")
     
     # 1. Train
     trainer = TitanTrainer()
-    meta = trainer.train_candidate()
+    meta = trainer.train_candidate(params=params)
     run_id = meta['run_id']
     meta_path = os.path.join(trainer.model_dir, f"candidate_{run_id}_meta.json")
     
@@ -25,23 +30,43 @@ def run_forge_pipeline(force_promote=False):
     # Let's use a recent date.
     is_valid = validator.validate(meta_path, oos_start_date="2025-01-01")
     
+    # 3. MRM Report
+    print("Generating MRM Report...")
+    reporter = MRMReporter()
+    
+    # Load Models & Data for Report
+    cand_buy = joblib.load(meta['buy_path'])
+    
+    prod_buy_path = os.path.join(validator.model_dir, "prod_buy.joblib")
+    prod_buy = joblib.load(prod_buy_path) if os.path.exists(prod_buy_path) else None
+    
+    full_df = validator.trainer.load_data()
+    val_df = full_df.filter(pd.to_datetime(full_df['timestamp']) >= pd.to_datetime("2025-01-01")).to_pandas()
+    X_val = val_df[meta['features']].fillna(0)
+    y_buy = (val_df['target_max_gain'] >= cfg.BUY_TARGET_BPS).astype(int)
+    
+    report_path = reporter.generate_report(cand_buy, prod_buy, X_val, y_buy, meta, is_valid)
+    
     if is_valid or force_promote:
         if force_promote:
             print("Force Promote enabled. By-passing validation failure (if any).")
             
-        # 3. Promote
+        # 4. Promote
         promoter = TitanPromoter()
         promoter.promote(meta_path)
         print("=== TITAN FORGE SUCCESS ===")
-        return True
+        return True, report_path
     else:
         print("=== TITAN FORGE HALTED (Validation Failed) ===")
-        return False
+        return False, report_path
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--force", action="store_true", help="Force promotion skipping validation")
+    parser.add_argument("--params", type=str, help="JSON string of parameter overrides")
     args = parser.parse_args()
     
-    run_forge_pipeline(force_promote=args.force)
+    p_dict = json.loads(args.params) if args.params else None
+    
+    run_forge_pipeline(force_promote=args.force, params=p_dict)

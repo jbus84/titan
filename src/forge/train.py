@@ -74,14 +74,19 @@ class TitanTrainer:
         
         return df.filter(pl.col('target_max_gain').is_not_null())
 
-    def train_candidate(self, dataset_end_date: datetime = None) -> dict:
+    def train_candidate(self, dataset_end_date: datetime = None, params: dict = None) -> dict:
         """
-        Train a new candidate model on all available data up to dataset_end_date.
-        If None, uses all data.
-        Returns: { 'run_id': str, 'metrics': dict, 'paths': dict }
+        Train a new candidate model.
+        params: Optional dictionary to override cfg.LGB_PARAMS.
         """
         run_id = str(uuid.uuid4())[:8]
         print(f"Starting Training Run: {run_id}")
+        
+        # Resolve Params
+        final_params = cfg.LGB_PARAMS.copy()
+        if params:
+            print(f"Overriding parameters: {params}")
+            final_params.update(params)
         
         full_df = self.load_data()
         
@@ -95,10 +100,10 @@ class TitanTrainer:
         
         # Train
         print(f"Training on {len(X_train)} rows using {len(self.feature_cols)} features...")
-        buy_model = lgb.LGBMClassifier(**cfg.LGB_PARAMS)
+        buy_model = lgb.LGBMClassifier(**final_params)
         buy_model.fit(X_train, y_buy)
         
-        sell_model = lgb.LGBMClassifier(**cfg.LGB_PARAMS)
+        sell_model = lgb.LGBMClassifier(**final_params)
         sell_model.fit(X_train, y_sell)
         
         # Save
@@ -114,6 +119,7 @@ class TitanTrainer:
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "data_count": len(X_train),
             "features": self.feature_cols,
+            "params": final_params,
             "buy_path": buy_path,
             "sell_path": sell_path
         }
