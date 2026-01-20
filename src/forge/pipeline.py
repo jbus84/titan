@@ -8,7 +8,7 @@ import joblib
 import pandas as pd
 import json
 import os
-import src.analysis.titan_config as cfg
+import src.core.titan_config as cfg
 
 def run_forge_pipeline(force_promote=False, params=None):
     """

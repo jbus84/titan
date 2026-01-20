@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../analysis')))
 
-from src.analysis from src.core import titan_config as cfg
-from src.core from src.core import ftmo_config as ftmo_cfg
+from src.core import titan_config as cfg
+from src.core import ftmo_config as ftmo_cfg
 
 def run_signal_generation_2025():
     print("=== Generating FTMO Signals for 2025 (Full Universe: 14 FX Pairs) ===")

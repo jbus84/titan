@@ -7,9 +7,7 @@ import json
 import subprocess
 from datetime import datetime, timedelta
 
-# Add ftmo to path for ftmo_sim imports
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../ftmo')))
-from ftmo_sim import precompute_trade_outcomes
+from src.strategy.ftmo_sim import precompute_trade_outcomes
 
 class MRMReporter:
     """

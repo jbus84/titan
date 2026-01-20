@@ -5,7 +5,7 @@ import json
 import os
 from unittest.mock import MagicMock, patch
 from src.forge.validate import TitanValidator
-import src.analysis.titan_config as cfg
+import src.core.titan_config as cfg
 
 class MockModel:
     def __init__(self, prob_return):
@@ -114,7 +114,8 @@ def test_validate_precision_logic(mock_load_data, mock_joblib, setup_env):
     # Prod WR=80% (8/10), Vol=10.
     # Cand WR=80% (80/100), Vol=100.
     # Pass.
-    assert validator.validate(str(meta_path)) == True
+    res, msg = validator.validate(str(meta_path))
+    assert res == True
     
     # SCENARIO 2: Candidate Degradation
     # Cand predicts 0.9 on LAST 20 rows (which are Losses).
@@ -124,4 +125,5 @@ def test_validate_precision_logic(mock_load_data, mock_joblib, setup_env):
     cand_probs_fail = np.array([0.1]*80 + [0.9]*20)
     cand_buy.predict_proba.return_value = np.column_stack((1-cand_probs_fail, cand_probs_fail))
     
-    assert validator.validate(str(meta_path)) == False
+    res, msg = validator.validate(str(meta_path))
+    assert res == False

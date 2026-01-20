@@ -9,21 +9,21 @@ import lightgbm as lgb
 from datetime import datetime, timezone, timedelta
 
 # Add src to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../')))
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../')))
 
 from src.core import titan_config as cfg
 from src.core import ftmo_config as ftmo_cfg
 from src.strategy.ftmo_sim import precompute_trade_outcomes
 
 # Override TICK_ROOT to local data directory
-cfg.TICK_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../data'))
+cfg.TICK_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../data'))
 
 def verify_concurrency_split():
     print("=== Concurrency Verification Split (Buy/Sell) ===")
     
     # 1. Load Data & Generate Signals (Copy of Train Target 10 Logic)
     # Ideally we'd load saved signals, but let's regenerate for correctness
-    data_dir = os.path.join(os.path.dirname(__file__), '../../data')
+    data_dir = os.path.join(os.path.dirname(__file__), '../../../data')
     features_dir = os.path.join(data_dir, 'ml/features_ohlc')
     feature_files = glob.glob(os.path.join(features_dir, '*.parquet'))
     

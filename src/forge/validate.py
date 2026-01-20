@@ -6,7 +6,7 @@ import joblib
 from sklearn.metrics import roc_auc_score, accuracy_score
 import json
 from src.forge.train import TitanTrainer
-import src.analysis.titan_config as cfg
+import src.core.titan_config as cfg
 
 class TitanValidator:
     """
