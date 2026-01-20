@@ -81,12 +81,30 @@ class MRMReporter:
         
         # --- TICK-LEVEL SIMULATION (Definitive) ---
         print("Running Tick-Level Simulation (Definitive Performance)...")
+        all_trades = []
         if val_df is not None and len(val_df) > 0:
-            buy_tick = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
-            sell_tick = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
+            buy_tick, buy_trades = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
+            sell_tick, sell_trades = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
+            
+            # Use 0.65 threshold trades for detailed analytics
+            buy_trades_65 = [t for t in buy_trades if t.get('prob', 0) >= 0.65]
+            sell_trades_65 = [t for t in sell_trades if t.get('prob', 0) >= 0.65]
+            all_trades = buy_trades_65 + sell_trades_65
         else:
             buy_tick = "Data Missing"
             sell_tick = "Data Missing"
+        
+        # --- ANALYTICS (from tick trades) ---
+        if all_trades:
+            monthly_table = self._build_monthly_breakdown(all_trades)
+            drawdown_analysis = self._build_drawdown_analysis(all_trades)
+            pair_table = self._build_pair_breakdown(all_trades)
+            risk_metrics = self._build_risk_metrics(all_trades)
+        else:
+            monthly_table = "No tick data available."
+            drawdown_analysis = "No tick data available."
+            pair_table = "No tick data available."
+            risk_metrics = "No tick data available."
         
         # --- METADATA ---
         params = meta.get('params', {})
@@ -173,7 +191,35 @@ Simulated PnL (TP=10, SL=40, Close@8). **Real Strategy Logic**.
 
 ---
 
-## 5. Key Drivers
+## 5. Monthly Performance 📅
+
+Performance breakdown by month (Threshold 0.65, Combined Buy+Sell).
+
+{monthly_table}
+
+---
+
+## 6. Drawdown Analysis 📉
+
+{drawdown_analysis}
+
+---
+
+## 7. Pair-Level Performance 💱
+
+Sorted by Net PnL (descending).
+
+{pair_table}
+
+---
+
+## 8. Risk Metrics 📊
+
+{risk_metrics}
+
+---
+
+## 9. Key Drivers
 Top features (Buy Model).
 
 {buy_imp}
@@ -458,4 +504,170 @@ Top features (Buy Model).
             
             rows.append(f"| {t:.2f} | {n_trades:,} | {win_rate:.1%} | {gross_pnl:,.0f} | {net_pnl:,.0f} |")
             
+        return "\n".join(rows), final_trades  # Return trades for further analysis
+
+    def _build_monthly_breakdown(self, trades):
+        """Build monthly PnL breakdown from tick simulation trades."""
+        if not trades:
+            return "No trades to analyze."
+            
+        monthly = {}
+        for t in trades:
+            m = t['time'].strftime('%Y-%m')
+            if m not in monthly:
+                monthly[m] = {'gross': 0, 'net': 0, 'count': 0, 'wins': 0}
+            gross = t.get('gross_pnl_bps', 0)
+            cost = 0.5 + t.get('exit_spread_bps', 0)
+            monthly[m]['gross'] += gross
+            monthly[m]['net'] += gross - cost
+            monthly[m]['count'] += 1
+            if t.get('result') == 'WIN':
+                monthly[m]['wins'] += 1
+                
+        rows = ["| Month | Trades | Win Rate | Net PnL |", "|---|---|---|---|"]
+        for m in sorted(monthly.keys()):
+            d = monthly[m]
+            wr = d['wins'] / d['count'] if d['count'] > 0 else 0
+            rows.append(f"| {m} | {d['count']:,} | {wr:.1%} | {d['net']:,.0f} |")
+            
         return "\n".join(rows)
+
+    def _build_drawdown_analysis(self, trades):
+        """Calculate max drawdown and max daily drawdown from trade sequence."""
+        if not trades:
+            return "No trades to analyze."
+            
+        # Sort by time
+        trades_sorted = sorted(trades, key=lambda x: x['time'])
+        
+        # Build equity curve and track daily PnL
+        equity = 0
+        peak = 0
+        max_dd = 0
+        dd_start = None
+        max_dd_period = None
+        
+        daily_pnl = {}  # date -> net pnl
+        
+        for t in trades_sorted:
+            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
+            equity += net
+            
+            # Track daily PnL
+            day = t['time'].strftime('%Y-%m-%d')
+            if day not in daily_pnl:
+                daily_pnl[day] = 0
+            daily_pnl[day] += net
+            
+            if equity > peak:
+                peak = equity
+                dd_start = t['time']
+            
+            dd = peak - equity
+            if dd > max_dd:
+                max_dd = dd
+                max_dd_period = (dd_start, t['time'])
+        
+        final_equity = equity
+        
+        # Find worst day
+        if daily_pnl:
+            worst_day = min(daily_pnl.items(), key=lambda x: x[1])
+            worst_day_date = worst_day[0]
+            worst_day_pnl = worst_day[1]
+        else:
+            worst_day_date = "N/A"
+            worst_day_pnl = 0
+        
+        # Peak-to-trough percentage (safe division)
+        dd_pct = (max_dd / peak * 100) if peak > 0 else 0
+        
+        return f"""
+*   **Final Equity**: {final_equity:,.0f} BPS
+*   **Peak Equity**: {peak:,.0f} BPS
+*   **Max Drawdown**: {max_dd:,.0f} BPS ({dd_pct:.1f}% of peak)
+*   **Max Daily Drawdown**: {worst_day_pnl:,.0f} BPS (on {worst_day_date})
+"""
+
+    def _build_pair_breakdown(self, trades):
+        """Build per-pair performance breakdown."""
+        if not trades:
+            return "No trades to analyze."
+            
+        pairs = {}
+        for t in trades:
+            p = t['pair'].upper()
+            if p not in pairs:
+                pairs[p] = {'gross': 0, 'net': 0, 'count': 0, 'wins': 0}
+            gross = t.get('gross_pnl_bps', 0)
+            cost = 0.5 + t.get('exit_spread_bps', 0)
+            pairs[p]['gross'] += gross
+            pairs[p]['net'] += gross - cost
+            pairs[p]['count'] += 1
+            if t.get('result') == 'WIN':
+                pairs[p]['wins'] += 1
+                
+        rows = ["| Pair | Trades | Win Rate | Net PnL |", "|---|---|---|---|"]
+        for p in sorted(pairs.keys(), key=lambda x: pairs[x]['net'], reverse=True):
+            d = pairs[p]
+            wr = d['wins'] / d['count'] if d['count'] > 0 else 0
+            rows.append(f"| {p} | {d['count']:,} | {wr:.1%} | {d['net']:,.0f} |")
+            
+        return "\n".join(rows)
+
+    def _build_risk_metrics(self, trades):
+        """Calculate risk-adjusted metrics using DAILY PnL (correct methodology)."""
+        if not trades:
+            return "No trades to analyze."
+            
+        # --- AGGREGATE TO DAILY PnL ---
+        daily_pnl = {}
+        for t in trades:
+            day = t['time'].strftime('%Y-%m-%d')
+            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
+            if day not in daily_pnl:
+                daily_pnl[day] = 0
+            daily_pnl[day] += net
+        
+        daily_returns = list(daily_pnl.values())
+        n_days = len(daily_returns)
+        
+        if n_days < 2:
+            return "Insufficient data for risk metrics (need 2+ trading days)."
+        
+        # --- SHARPE (Daily, annualized) ---
+        mean_daily = np.mean(daily_returns)
+        std_daily = np.std(daily_returns, ddof=1)  # Sample std
+        sharpe = (mean_daily / std_daily) * np.sqrt(252) if std_daily > 0 else 0
+        
+        # --- SORTINO (Daily, annualized) ---
+        negative_days = [d for d in daily_returns if d < 0]
+        downside_std = np.std(negative_days, ddof=1) if len(negative_days) > 1 else 0
+        sortino = (mean_daily / downside_std) * np.sqrt(252) if downside_std > 0 else 0
+        
+        # --- PER-TRADE STATS (still useful) ---
+        net_pnls = [t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0) for t in trades]
+        mean_trade = np.mean(net_pnls)
+        
+        # Profit Factor
+        gross_profit = sum(p for p in net_pnls if p > 0)
+        gross_loss = abs(sum(p for p in net_pnls if p < 0))
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+        
+        # Average Win/Loss
+        wins = [p for p in net_pnls if p > 0]
+        losses = [p for p in net_pnls if p < 0]
+        avg_win = np.mean(wins) if wins else 0
+        avg_loss = np.mean(losses) if losses else 0
+        
+        return f"""
+*   **Trading Days**: {n_days}
+*   **Mean Daily PnL**: {mean_daily:.1f} BPS
+*   **Daily Volatility**: {std_daily:.1f} BPS
+*   **Sharpe Ratio** (daily, annualized): {sharpe:.2f}
+*   **Sortino Ratio** (daily, annualized): {sortino:.2f}
+*   **Profit Factor**: {profit_factor:.2f}
+*   **Mean Trade**: {mean_trade:.2f} BPS
+*   **Avg Win**: +{avg_win:.1f} BPS | **Avg Loss**: {avg_loss:.1f} BPS
+"""
+
