@@ -30,8 +30,7 @@ def run_forge_pipeline(force_promote=False, params=None):
     # 2. Validate
     validator = TitanValidator()
     # OOS date: ideally dynamic (e.g. last 30 days). For now fixed or relative.
-    # Let's use a recent date.
-    is_valid = validator.validate(meta_path, oos_start_date="2025-01-01")
+    is_valid, validation_msg = validator.validate(meta_path, oos_start_date="2025-01-01")
     
     # 3. MRM Report
     print("Generating MRM Report...")
@@ -60,7 +59,13 @@ def run_forge_pipeline(force_promote=False, params=None):
     print(f"Excluded {len(excluded)} Toxic Pairs: {excluded}")
     
     # 2. News Filter (Strict: Drop, don't flag)
+    # Count rows before
+    count_before = full_df.height
     full_df = full_df.filter(pl.col('news_restricted') == False)
+    count_after = full_df.height
+    count_dropped = count_before - count_after
+    print(f"News Filter Dropped {count_dropped} Data Points.")
+    meta['news_dropped_points'] = count_dropped
     
     val_df = full_df.filter(pd.to_datetime(full_df['timestamp']) >= pd.to_datetime("2025-01-01")).to_pandas()
     X_val = val_df[meta['features']].fillna(0)
@@ -74,7 +79,7 @@ def run_forge_pipeline(force_promote=False, params=None):
         cand_buy, cand_sell, 
         prod_buy, prod_sell, 
         X_val, y_buy, y_sell, 
-        meta, is_valid, val_df=val_df
+        meta, is_valid, validation_msg=validation_msg, val_df=val_df
     )
     
     if is_valid or force_promote:

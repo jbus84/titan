@@ -92,22 +92,52 @@ class TitanValidator:
         # 1. win rate must not degrade significantly (allow 1% drop variance)
         # 2. volume must not collapse (allow 20% drop)
         
+        # GATING LOGIC (Titan Rules)
+        # 1. win rate must not degrade significantly (allow 1% drop variance)
+        # 2. volume must not collapse (allow 20% drop)
+        
         wr_tolerance = 0.01 
         vol_tolerance = 0.8
         
-        buy_pass = (cand_wr_buy >= prod_wr_buy - wr_tolerance) and (cand_vol_buy >= prod_vol_buy * vol_tolerance)
-        sell_pass = (cand_wr_sell >= prod_wr_sell - wr_tolerance) and (cand_vol_sell >= prod_vol_sell * vol_tolerance)
+        processed_reasons = []
         
-        # Special Case: If Production has NO trades (0 volume), and Candidate has trades with good WR, that's an upgrade.
-        if prod_vol_buy == 0 and cand_vol_buy > 0 and cand_wr_buy > 0.60: buy_pass = True
-        if prod_vol_sell == 0 and cand_vol_sell > 0 and cand_wr_sell > 0.60: sell_pass = True
+        # Check Buy
+        buy_wr_pass = cand_wr_buy >= prod_wr_buy - wr_tolerance
+        buy_vol_pass = cand_vol_buy >= prod_vol_buy * vol_tolerance
+        
+        # Check Sell
+        sell_wr_pass = cand_wr_sell >= prod_wr_sell - wr_tolerance
+        sell_vol_pass = cand_vol_sell >= prod_vol_sell * vol_tolerance
+        
+        # Special Logic: Upgrade from Zero
+        if prod_vol_buy == 0 and cand_vol_buy > 0 and cand_wr_buy > 0.60: 
+            buy_wr_pass = True
+            buy_vol_pass = True
+            processed_reasons.append("Buy Side: Zero-to-Hero Upgrade.")
+            
+        if prod_vol_sell == 0 and cand_vol_sell > 0 and cand_wr_sell > 0.60: 
+            sell_wr_pass = True
+            sell_vol_pass = True
+            processed_reasons.append("Sell Side: Zero-to-Hero Upgrade.")
+            
+        # Collect Failures
+        if not buy_wr_pass: processed_reasons.append(f"Buy WR degraded ({cand_wr_buy:.1%} < {prod_wr_buy:.1%})")
+        if not buy_vol_pass: processed_reasons.append(f"Buy Volume collapsed ({cand_vol_buy} < {prod_vol_buy})")
+        if not sell_wr_pass: processed_reasons.append(f"Sell WR degraded ({cand_wr_sell:.1%} < {prod_wr_sell:.1%})")
+        if not sell_vol_pass: processed_reasons.append(f"Sell Volume collapsed ({cand_vol_sell} < {prod_vol_sell})")
+        
+        buy_pass = buy_wr_pass and buy_vol_pass
+        sell_pass = sell_wr_pass and sell_vol_pass
 
         if buy_pass and sell_pass:
-            print("VALIDATION PASSED (Titan Standards Met).")
-            return True
+            msg = "VALIDATION PASSED (Titan Standards Met)."
+            if processed_reasons: msg += " " + "; ".join(processed_reasons)
+            print(msg)
+            return True, msg
         else:
-            print("VALIDATION FAILED (Degradation in Win Rate or Volume).")
-            return False
+            msg = "VALIDATION FAILED: " + "; ".join(processed_reasons)
+            print(msg)
+            return False, msg
 
 if __name__ == "__main__":
     # Test One

@@ -20,7 +20,7 @@ class MRMReporter:
         self.report_dir = report_dir
         os.makedirs(self.report_dir, exist_ok=True)
         
-    def generate_report(self, cand_buy, cand_sell, prod_buy, prod_sell, X_val, y_buy, y_sell, meta, validation_passed, val_df=None):
+    def generate_report(self, cand_buy, cand_sell, prod_buy, prod_sell, X_val, y_buy, y_sell, meta, validation_passed, validation_msg="", val_df=None):
         run_id = meta['run_id']
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         pretty_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -32,6 +32,11 @@ class MRMReporter:
         except:
             branch = "unknown"
             commit = "unknown"
+            
+        status_icon = "✅ PASSED" if validation_passed else "❌ FAILED"
+        status_line = f"**Status**: {status_icon}"
+        if validation_msg:
+            status_line += f" ({validation_msg})"
             
         # --- PROBABILITIES ---
         # Buy
@@ -126,7 +131,7 @@ class MRMReporter:
 **Date**: {pretty_date}  
 **Branch**: `{branch}`  
 **Commit**: `{commit}`  
-**Status**: {"✅ PASSED" if validation_passed else "❌ FAILED"}  
+{status_line}  
 **Validation Set**: {len(X_val)} Rows
 
 ## 1. Definitions & Scope 📚
