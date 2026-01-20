@@ -3,6 +3,7 @@ from src.forge.validate import TitanValidator
 from src.forge.promote import TitanPromoter
 from src.forge.mrm import MRMReporter
 from src.ftmo.news_filter import NewsFilter
+import polars as pl
 import joblib
 import pandas as pd
 import json
@@ -37,9 +38,13 @@ def run_forge_pipeline(force_promote=False, params=None):
     
     # Load Models & Data for Report
     cand_buy = joblib.load(meta['buy_path'])
+    cand_sell = joblib.load(meta['sell_path'])
     
     prod_buy_path = os.path.join(validator.model_dir, "prod_buy.joblib")
     prod_buy = joblib.load(prod_buy_path) if os.path.exists(prod_buy_path) else None
+    
+    prod_sell_path = os.path.join(validator.model_dir, "prod_sell.joblib")
+    prod_sell = joblib.load(prod_sell_path) if os.path.exists(prod_sell_path) else None
     
     # Load Data and Apply News Filter
     full_df = validator.trainer.load_data()
@@ -47,12 +52,29 @@ def run_forge_pipeline(force_promote=False, params=None):
     news_filter = NewsFilter()
     full_df = news_filter.apply_filter(full_df)
     
+    # --- STRATEGY FILTERS (Match FTMO Baseline) ---
+    # 1. Pair Exclusions
+    excluded = cfg.EXCLUDED_PAIRS
+    full_df = full_df.filter(~pl.col('pair').is_in(excluded))
+    print(f"Excluded {len(excluded)} Toxic Pairs: {excluded}")
+    
+    # 2. News Filter (Strict: Drop, don't flag)
+    full_df = full_df.filter(pl.col('news_restricted') == False)
+    
     val_df = full_df.filter(pd.to_datetime(full_df['timestamp']) >= pd.to_datetime("2025-01-01")).to_pandas()
     X_val = val_df[meta['features']].fillna(0)
+    
+    # Targets (Replicated from train.py)
     y_buy = (val_df['target_max_gain'] >= cfg.BUY_TARGET_BPS).astype(int)
+    y_sell = (val_df['target_max_drop'] <= cfg.SELL_TARGET_BPS).astype(int)
     
     # Pass Full DF (with news_restricted) to Reporter
-    report_path = reporter.generate_report(cand_buy, prod_buy, X_val, y_buy, meta, is_valid, val_df=val_df)
+    report_path = reporter.generate_report(
+        cand_buy, cand_sell, 
+        prod_buy, prod_sell, 
+        X_val, y_buy, y_sell, 
+        meta, is_valid, val_df=val_df
+    )
     
     if is_valid or force_promote:
         if force_promote:

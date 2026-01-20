@@ -2,8 +2,14 @@ import pandas as pd
 import numpy as np
 import lightgbm as lgb
 import os
+import sys
 import json
-from datetime import datetime
+import subprocess
+from datetime import datetime, timedelta
+
+# Add ftmo to path for ftmo_sim imports
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../ftmo')))
+from ftmo_sim import precompute_trade_outcomes
 
 class MRMReporter:
     """
@@ -14,95 +20,167 @@ class MRMReporter:
         self.report_dir = report_dir
         os.makedirs(self.report_dir, exist_ok=True)
         
-    def generate_report(self, cand_model, prod_model, X_val, y_val, meta, validation_passed, val_df=None):
+    def generate_report(self, cand_buy, cand_sell, prod_buy, prod_sell, X_val, y_buy, y_sell, meta, validation_passed, val_df=None):
         run_id = meta['run_id']
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        pretty_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         
-        # 1. Performance Metrics (Naked)
-        cand_probs = cand_model.predict_proba(X_val)[:, 1]
-        prod_probs = prod_model.predict_proba(X_val)[:, 1] if prod_model else np.zeros(len(X_val))
+        # Git Metadata
+        try:
+            branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"]).decode().strip()
+            commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"]).decode().strip()
+        except:
+            branch = "unknown"
+            commit = "unknown"
+            
+        # --- PROBABILITIES ---
+        # Buy
+        b_c_probs = cand_buy.predict_proba(X_val)[:, 1]
+        b_p_probs = prod_buy.predict_proba(X_val)[:, 1] if prod_buy else np.zeros(len(X_val))
+        
+        # Sell
+        s_c_probs = cand_sell.predict_proba(X_val)[:, 1]
+        s_p_probs = prod_sell.predict_proba(X_val)[:, 1] if prod_sell else np.zeros(len(X_val))
+        
+        # --- OUTCOMES ---
+        outcomes_df = None
+        if val_df is not None:
+             outcomes_df = self._compute_path_outcomes(val_df)
         
         thresholds = [0.5, 0.6, 0.65, 0.7, 0.8]
-        naked_table = self._build_performance_table(y_val, cand_probs, prod_probs, thresholds, loss_bps=40.0)
         
-        # 2. Time Exit Simulation (Loss = 26 bps)
-        time_exit_table = self._build_performance_table(y_val, cand_probs, prod_probs, thresholds, loss_bps=26.0)
+        # --- BUY SIDE STATISTICS ---
+        # 1. Naked (16-bar target)
+        if outcomes_df is not None:
+            buy_naked = self._build_simulated_table(outcomes_df, b_c_probs, b_p_probs, thresholds, direction='long', horizon=16)
+        else:
+            buy_naked = "Data Missing"
         
-        # 3. News Filter Simulation
-        news_table = "N/A (No Validation Data Provided)"
-        full_table = "N/A"
-        
-        if val_df is not None and 'news_restricted' in val_df.columns:
-            # Filter out restricted rows
-            mask_safe = ~val_df['news_restricted']
+        # 2. Time Exit (8-bar path)
+        if outcomes_df is not None:
+            buy_time_exit = self._build_simulated_table(outcomes_df, b_c_probs, b_p_probs, thresholds, direction='long', horizon=8)
+        else:
+            buy_time_exit = "Data Missing"
             
-            y_safe = y_val[mask_safe]
-            c_safe = cand_probs[mask_safe]
-            p_safe = prod_probs[mask_safe] if prod_model else np.zeros(len(c_safe))
-            
-            news_table = self._build_performance_table(y_safe, c_safe, p_safe, thresholds, loss_bps=40.0)
-            
-            # 4. Full Strategy (News + Time Exits)
-            full_table = self._build_performance_table(y_safe, c_safe, p_safe, thresholds, loss_bps=26.0)
+        # --- SELL SIDE STATISTICS ---
+        # 1. Naked (16-Bar)
+        if outcomes_df is not None:
+            sell_naked = self._build_simulated_table(outcomes_df, s_c_probs, s_p_probs, thresholds, direction='short', horizon=16)
+        else:
+            sell_naked = "Data Missing"
         
-        # 3. Parameters
+        # 2. Time Exit (8-Bar)
+        if outcomes_df is not None:
+            sell_time_exit = self._build_simulated_table(outcomes_df, s_c_probs, s_p_probs, thresholds, direction='short', horizon=8)
+        else:
+            sell_time_exit = "Data Missing"
+            
+        # --- DRIFT ---
+        buy_drift = self._calc_drift(b_c_probs, b_p_probs)
+        sell_drift = self._calc_drift(s_c_probs, s_p_probs)
+        
+        # --- TICK-LEVEL SIMULATION (Definitive) ---
+        print("Running Tick-Level Simulation (Definitive Performance)...")
+        if val_df is not None and len(val_df) > 0:
+            buy_tick = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
+            sell_tick = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
+        else:
+            buy_tick = "Data Missing"
+            sell_tick = "Data Missing"
+        
+        # --- METADATA ---
         params = meta.get('params', {})
+        buy_imp = self._build_importance_table(cand_buy, X_val.columns)
         
-        # 4. Feature Importance (Top 5)
-        imp_table = self._build_importance_table(cand_model, X_val.columns)
+        # Dates
+        train_start = meta.get('train_start', 'Unknown')
+        train_end = meta.get('train_end', 'Unknown')
+        test_start = val_df['timestamp'].min() if val_df is not None else 'Unknown'
+        test_end = val_df['timestamp'].max() if val_df is not None else 'Unknown'
         
-        # 5. Drift
-        drift_stats = self._calc_drift(cand_probs, prod_probs)
-
         # Generate Markdown
-        md = f"""# Titan MRM Report: Candidate {run_id}
+        md = f"""# Titan MRM Report
 
-**Date**: {timestamp}  
+**Run ID**: `{run_id}`  
+**Date**: {pretty_date}  
+**Branch**: `{branch}`  
+**Commit**: `{commit}`  
 **Status**: {"✅ PASSED" if validation_passed else "❌ FAILED"}  
-**Validation Rows**: {len(X_val)}
+**Validation Set**: {len(X_val)} Rows
 
-## 1. Parameter Sensitivity
-To explore effects of parameterisation, here is the config used:
+## 1. Definitions & Scope 📚
+
+### Periods
+*   **Training Period**: {train_start} to {train_end}
+*   **Test Period** (OOS): {test_start} to {test_end}
+
+### Targets & Exit Conditions
+*   **Target Definitions**:
+    *   **Buy**: +10bps Gain (TP)
+    *   **Sell**: -10bps Drop (TP)
+    *   **Stop Loss**: 40bps Adverse Excursion (SL)
+*   **Stress Test Types**:
+    *   **Naked (16-Bar)**: Simulates a 4-hour holding period. Exit at TP or SL. If neither hit, position closes at Bar 16.
+    *   **Time Exit (8-Bar)**: Simulates a 2-hour holding period. Exit at TP or SL. If neither hit, position closes at Bar 8 (Time Exit).
+    
+### Model Parameters
 ```json
 {json.dumps(params, indent=2)}
 ```
 
-## 2. Naked Stress Test (No Defenses)
-PnL calculated with **-40bps SL**. No News Filter.
+---
 
-{naked_table}
+## 2. BUY SIDE ANALYSIS 🟢
 
-## 3. Time Exit Simulation
-PnL calculated with **-26bps Mean Loss** (Simulating 2h exit).
+### 2.1 Naked Stress Test (16-Bar Horizon)
+Simulated PnL (TP=10, SL=40, Close@16).
+{buy_naked}
 
-{time_exit_table}
+### 2.2 Time Exit Simulation (8-Bar Horizon)
+Simulated PnL (TP=10, SL=40, Close@8). **Real Strategy Logic**.
+{buy_time_exit}
 
-## 4. News Filter Impact
-PnL calculated with **-40bps SL**, excluding News Event windows.
+### 2.3 Stability
+*   **PSI**: {buy_drift.get('psi', -1):.4f}
 
-{news_table}
+---
 
-## 5. Full Strategy Simulation (News + Time Exit)
-**The Realistic PnL**. (-26bps Loss + News Filter).
+## 3. SELL SIDE ANALYSIS 🔴
 
-{full_table}
+### 3.1 Naked Stress Test (16-Bar Horizon)
+Simulated PnL (TP=10, SL=40, Close@16).
+{sell_naked}
 
-## 6. Signal Stability & Drift
-Analysis of probability distributions. Large shifts indicate instability.
+### 3.2 Time Exit Simulation (8-Bar Horizon)
+Simulated PnL (TP=10, SL=40, Close@8). **Real Strategy Logic**.
+{sell_time_exit}
 
-*   **Diff Mean Prob**: {drift_stats['mean_diff']:.4f}
-*   **Diff Std Dev**: {drift_stats['std_diff']:.4f}
-*   **Correlation**: {drift_stats['corr']:.4f}
-*   **PSI (Population Stability Index)**: {drift_stats.get('psi', -1):.4f} (Safe < 0.1, Alert > 0.2)
+### 3.3 Stability
+*   **PSI**: {sell_drift.get('psi', -1):.4f}
 
-## 7. Key Drivers (Feature Importance)
-Top features driving the decision.
+---
 
-{imp_table}
+## 4. DEFINITIVE PERFORMANCE (Tick-Level) 🎯
+
+> **This is the exact, auditable performance using tick-level simulation.**
+> Includes: Concurrency (1 trade/pair), Actual TP/SL timing, Spreads, Commissions.
+
+### 4.1 Buy Side (Tick Simulation)
+{buy_tick}
+
+### 4.2 Sell Side (Tick Simulation)
+{sell_tick}
+
+---
+
+## 5. Key Drivers
+Top features (Buy Model).
+
+{buy_imp}
 """
         
-        # Save
-        path = os.path.join(self.report_dir, f"MRM_{run_id}.md")
+        filename = f"MRM_{timestamp_str}_{run_id}.md"
+        path = os.path.join(self.report_dir, filename)
         with open(path, 'w') as f:
             f.write(md)
             
@@ -110,11 +188,11 @@ Top features driving the decision.
         return path
 
     def _build_performance_table(self, y_true, p_cand, p_prod, thresholds, loss_bps=40.0):
+        # Traditional method using Binary Target (y_true)
         rows = []
         rows.append(f"| Threshold | Cand Vol | Cand WR | Cand PnL (Loss={loss_bps}) | Prod Vol | Prod WR | Prod PnL | Delta WR |")
         rows.append("|---|---|---|---|---|---|---|---|")
         
-        # Ensure array indexing
         y_true = np.array(y_true)
         p_cand = np.array(p_cand)
         p_prod = np.array(p_prod)
@@ -149,6 +227,111 @@ Top features driving the decision.
             rows.append(f"| {t:.2f} | {c_vol} | {c_wr:.1%} | {c_pnl:,.0f} | {p_vol} | {p_wr:.1%} | {p_pnl:,.0f} | {delta:+.1%} |")
             
         return "\n".join(rows)
+
+    def _compute_path_outcomes(self, df):
+        """
+        Compute forward outcomes for Time Exit logic (8-bar) AND Naked logic (16-bar).
+        """
+        # 8-Bar (120m)
+        indexer_8 = pd.api.indexers.FixedForwardWindowIndexer(window_size=8)
+        high_8 = df['high'].rolling(window=indexer_8).max()
+        low_8 = df['low'].rolling(window=indexer_8).min()
+        close_8 = df['close'].shift(-8)
+        
+        # 16-Bar (240m)
+        indexer_16 = pd.api.indexers.FixedForwardWindowIndexer(window_size=16)
+        high_16 = df['high'].rolling(window=indexer_16).max()
+        low_16 = df['low'].rolling(window=indexer_16).min()
+        close_16 = df['close'].shift(-16)
+        
+        entry = df['close']
+        
+        outcomes = pd.DataFrame()
+        
+        # --- 8 BAR ---
+        # Long
+        outcomes['long_max_gain_8'] = (high_8 - entry) / entry * 10000
+        outcomes['long_max_loss_8'] = (low_8 - entry) / entry * 10000
+        outcomes['long_final_8'] = (close_8 - entry) / entry * 10000
+        # Short
+        outcomes['short_max_gain_8'] = (entry - low_8) / entry * 10000
+        outcomes['short_max_loss_8'] = (entry - high_8) / entry * 10000
+        outcomes['short_final_8'] = (entry - close_8) / entry * 10000
+        
+        # --- 16 BAR ---
+        # Long
+        outcomes['long_max_gain_16'] = (high_16 - entry) / entry * 10000
+        outcomes['long_max_loss_16'] = (low_16 - entry) / entry * 10000
+        outcomes['long_final_16'] = (close_16 - entry) / entry * 10000
+        # Short
+        outcomes['short_max_gain_16'] = (entry - low_16) / entry * 10000
+        outcomes['short_max_loss_16'] = (entry - high_16) / entry * 10000
+        outcomes['short_final_16'] = (entry - close_16) / entry * 10000
+        
+        # Include pair for per-pair deduplication
+        outcomes['pair'] = df['pair'].values
+        
+        return outcomes
+
+    def _build_simulated_table(self, outcomes, p_cand, p_prod, thresholds, direction='long', horizon=8):
+        rows = []
+        rows.append(f"| Threshold | Cand Vol | Cand WR | Cand PnL | Prod Vol | Prod WR | Prod PnL | Delta PnL |")
+        rows.append("|---|---|---|---|---|---|---|---|")
+        
+        # Select Columns based on Direction and Horizon
+        prefix = 'long' if direction == 'long' else 'short'
+        col_max_gain = f"{prefix}_max_gain_{horizon}"
+        col_max_loss = f"{prefix}_max_loss_{horizon}"
+        col_final = f"{prefix}_final_{horizon}"
+        
+        sl_mask = outcomes[col_max_loss] <= -40.0
+        tp_mask = (outcomes[col_max_gain] >= 10.0) & (~sl_mask)
+        
+        # Vectorized PnL
+        pnl_vector = outcomes[col_final].copy()
+        pnl_vector[tp_mask] = 10.0
+        pnl_vector[sl_mask] = -40.0
+        
+        win_vector = (pnl_vector > 0).astype(int)
+        
+        # Per-pair cooldown (8 bars)
+        pairs = outcomes['pair'].values
+        cooldown = 8
+        
+        for t in thresholds:
+            # Cand
+            base_mask = np.array(p_cand >= t)
+            c_mask = self._apply_cooldown(base_mask, pairs, cooldown)
+            c_vol = c_mask.sum()
+            c_pnl = pnl_vector[c_mask].sum() if c_vol > 0 else 0
+            c_wr = win_vector[c_mask].mean() if c_vol > 0 else 0
+            
+            # Prod
+            base_mask_p = np.array(p_prod >= t)
+            p_mask = self._apply_cooldown(base_mask_p, pairs, cooldown)
+            p_vol = p_mask.sum()
+            p_pnl = pnl_vector[p_mask].sum() if p_vol > 0 else 0
+            p_wr = win_vector[p_mask].mean() if p_vol > 0 else 0
+            
+            delta = c_pnl - p_pnl
+            rows.append(f"| {t:.2f} | {c_vol} | {c_wr:.1%} | {c_pnl:,.0f} | {p_vol} | {p_wr:.1%} | {p_pnl:,.0f} | {delta:,.0f} |")
+            
+        return "\n".join(rows)
+
+    def _apply_cooldown(self, signal_mask, pairs, cooldown):
+        """Apply per-pair cooldown: one signal per pair every cooldown bars."""
+        n = len(signal_mask)
+        result = np.zeros(n, dtype=bool)
+        last_entry = {}
+        
+        for i in range(n):
+            if signal_mask[i]:
+                pair = pairs[i]
+                if pair not in last_entry or (i - last_entry[pair]) >= cooldown:
+                    result[i] = True
+                    last_entry[pair] = i
+                    
+        return result
 
     def _calc_drift(self, p_cand, p_prod):
         # Basic Stats
@@ -196,5 +379,83 @@ Top features driving the decision.
         for i in range(min(10, len(indices))):
             idx = indices[i]
             rows.append(f"| {i+1} | {feature_names[idx]} | {imp[idx]} |")
+            
+        return "\n".join(rows)
+
+    def _build_tick_table(self, val_df, p_cand, p_prod, thresholds, side='BUY'):
+        """
+        Build performance table using TICK-LEVEL simulation.
+        This is the definitive, exact performance measurement.
+        """
+        rows = []
+        rows.append(f"| Threshold | Trades | Win Rate | Gross PnL | Net PnL |")
+        rows.append("|---|---|---|---|---|")
+        
+        # Prepare all candidates for this side
+        all_candidates = []
+        for i, row in val_df.iterrows():
+            prob = p_cand[i] if hasattr(p_cand, '__getitem__') else p_cand.iloc[i]
+            all_candidates.append({
+                'idx': i,
+                'time': row['timestamp'],
+                'pair': row['pair'].lower(),
+                'type': side,
+                'price': row['close'],
+                'tp': 10.0,
+                'sl': 40.0,
+                'yyyymm': row['timestamp'].strftime('%Y%m'),
+                'prob': prob
+            })
+        
+        # Pre-compute tick outcomes for ALL candidates (expensive but accurate)
+        print(f"  Running tick simulation for {side} ({len(all_candidates)} candidates)...")
+        all_candidates = precompute_trade_outcomes(all_candidates)
+        
+        # Filter to executed trades only
+        executed = [c for c in all_candidates if 'sim_exit_time' in c]
+        print(f"  Executed: {len(executed)}")
+        
+        for t in thresholds:
+            # Filter by threshold
+            signals = [c for c in executed if c['prob'] >= t]
+            
+            # Apply concurrency: one trade per pair at a time
+            signals.sort(key=lambda x: x['time'])
+            final_trades = []
+            pair_avail = {}
+            
+            for c in signals:
+                p = c['pair']
+                entry = c['time']
+                
+                # Ensure timezone consistency
+                if hasattr(entry, 'tzinfo') and entry.tzinfo is not None:
+                    entry = entry.replace(tzinfo=None)
+                
+                if p not in pair_avail:
+                    pair_avail[p] = entry - timedelta(seconds=1)
+                    
+                if entry >= pair_avail[p]:
+                    final_trades.append(c)
+                    exit_time = c['sim_exit_time']
+                    if hasattr(exit_time, 'tzinfo') and exit_time.tzinfo is not None:
+                        exit_time = exit_time.replace(tzinfo=None)
+                    pair_avail[p] = exit_time
+            
+            # Calculate PnL
+            n_trades = len(final_trades)
+            if n_trades == 0:
+                rows.append(f"| {t:.2f} | 0 | - | 0 | 0 |")
+                continue
+                
+            gross_pnl = sum(c.get('gross_pnl_bps', 0) for c in final_trades)
+            wins = sum(1 for c in final_trades if c.get('result') == 'WIN')
+            win_rate = wins / n_trades if n_trades > 0 else 0
+            
+            # Net = Gross - Costs (0.5 bps commission + exit spread)
+            costs = sum(0.5 + c.get('exit_spread_bps', 0) for c in final_trades)
+            net_pnl = gross_pnl - costs
+            
+            rows.append(f"| {t:.2f} | {n_trades:,} | {win_rate:.1%} | {gross_pnl:,.0f} | {net_pnl:,.0f} |")
             
         return "\n".join(rows)

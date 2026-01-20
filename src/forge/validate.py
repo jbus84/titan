@@ -56,26 +56,57 @@ class TitanValidator:
         # Inference
         print(f"Evaluating on {len(X_val)} rows (Post-{oos_start_date})...")
         
-        # Metrics: AUC
-        auc_cand_buy = roc_auc_score(y_buy, cand_buy.predict_proba(X_val)[:, 1])
-        auc_prod_buy = roc_auc_score(y_buy, prod_buy.predict_proba(X_val)[:, 1])
+        # Metrics: Precision at Threshold (The Titan Metric)
+        threshold = cfg.BUY_PROB_THRESHOLD
         
-        auc_cand_sell = roc_auc_score(y_sell, cand_sell.predict_proba(X_val)[:, 1])
-        auc_prod_sell = roc_auc_score(y_sell, prod_sell.predict_proba(X_val)[:, 1])
+        def get_titan_metrics(model, X, y, side_threshold):
+            probs = model.predict_proba(X)[:, 1]
+            # Titan Strategy: Signal if Prob > Threshold
+            signals = probs >= side_threshold
+            
+            if signals.sum() == 0:
+                print("  No signals generated!")
+                return 0.0, 0
+                
+            # Precision (Win Rate)
+            wins = y[signals].sum()
+            total = signals.sum()
+            win_rate = wins / total
+            return win_rate, total
+
+        print(f"Validating at Threshold {threshold}...")
         
-        print(f"Buy AUC: Cand={auc_cand_buy:.4f} vs Prod={auc_prod_buy:.4f}")
-        print(f"Sell AUC: Cand={auc_cand_sell:.4f} vs Prod={auc_prod_sell:.4f}")
+        # BUY SIDE
+        cand_wr_buy, cand_vol_buy = get_titan_metrics(cand_buy, X_val, y_buy, cfg.BUY_PROB_THRESHOLD)
+        prod_wr_buy, prod_vol_buy = get_titan_metrics(prod_buy, X_val, y_buy, cfg.BUY_PROB_THRESHOLD)
         
-        # Criteria: Must not degrade by more than 1% relative
-        threshold = 0.99
-        buy_pass = auc_cand_buy >= (auc_prod_buy * threshold)
-        sell_pass = auc_cand_sell >= (auc_prod_sell * threshold)
+        print(f"Buy Side: Cand WR={cand_wr_buy:.1%} ({cand_vol_buy} trades) vs Prod WR={prod_wr_buy:.1%} ({prod_vol_buy} trades)")
         
+        # SELL SIDE
+        cand_wr_sell, cand_vol_sell = get_titan_metrics(cand_sell, X_val, y_sell, cfg.SELL_PROB_THRESHOLD)
+        prod_wr_sell, prod_vol_sell = get_titan_metrics(prod_sell, X_val, y_sell, cfg.SELL_PROB_THRESHOLD)
+        
+        print(f"Sell Side: Cand WR={cand_wr_sell:.1%} ({cand_vol_sell} trades) vs Prod WR={prod_wr_sell:.1%} ({prod_vol_sell} trades)")
+        
+        # GATING LOGIC (Titan Rules)
+        # 1. win rate must not degrade significantly (allow 1% drop variance)
+        # 2. volume must not collapse (allow 20% drop)
+        
+        wr_tolerance = 0.01 
+        vol_tolerance = 0.8
+        
+        buy_pass = (cand_wr_buy >= prod_wr_buy - wr_tolerance) and (cand_vol_buy >= prod_vol_buy * vol_tolerance)
+        sell_pass = (cand_wr_sell >= prod_wr_sell - wr_tolerance) and (cand_vol_sell >= prod_vol_sell * vol_tolerance)
+        
+        # Special Case: If Production has NO trades (0 volume), and Candidate has trades with good WR, that's an upgrade.
+        if prod_vol_buy == 0 and cand_vol_buy > 0 and cand_wr_buy > 0.60: buy_pass = True
+        if prod_vol_sell == 0 and cand_vol_sell > 0 and cand_wr_sell > 0.60: sell_pass = True
+
         if buy_pass and sell_pass:
-            print("VALIDATION PASSED.")
+            print("VALIDATION PASSED (Titan Standards Met).")
             return True
         else:
-            print("VALIDATION FAILED (Degradation Detected).")
+            print("VALIDATION FAILED (Degradation in Win Rate or Volume).")
             return False
 
 if __name__ == "__main__":

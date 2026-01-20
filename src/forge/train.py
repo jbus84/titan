@@ -94,12 +94,19 @@ class TitanTrainer:
             full_df = full_df.filter(pl.col('timestamp') < dataset_end_date)
             
         pdf_train = full_df.to_pandas()
-        X_train = pdf_train[self.feature_cols].fillna(0)
+        
+        # Robust Feature Selection
+        available_feats = [f for f in self.feature_cols if f in pdf_train.columns]
+        missing_feats = set(self.feature_cols) - set(available_feats)
+        if missing_feats:
+            print(f"Warning: Missing features in data: {missing_feats}")
+            
+        X_train = pdf_train[available_feats].fillna(0)
         y_buy = (pdf_train['target_max_gain'] >= cfg.BUY_TARGET_BPS).astype(int)
         y_sell = (pdf_train['target_max_drop'] <= cfg.SELL_TARGET_BPS).astype(int)
         
         # Train
-        print(f"Training on {len(X_train)} rows using {len(self.feature_cols)} features...")
+        print(f"Training on {len(X_train)} rows using {len(available_feats)} features...")
         buy_model = lgb.LGBMClassifier(**final_params)
         buy_model.fit(X_train, y_buy)
         
@@ -118,7 +125,9 @@ class TitanTrainer:
             "run_id": run_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "data_count": len(X_train),
-            "features": self.feature_cols,
+            "train_start": str(pdf_train['timestamp'].min()),
+            "train_end": str(pdf_train['timestamp'].max()),
+            "features": available_feats,
             "params": final_params,
             "buy_path": buy_path,
             "sell_path": sell_path

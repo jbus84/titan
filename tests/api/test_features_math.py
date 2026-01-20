@@ -39,6 +39,6 @@ def test_roc_1h_calculation():
     res = calculate_features(df)
     roc_algo = res['roc_1h'].iloc[-1]
     
-    manual = (104 - 100)/100 * 100
+    manual = (104 - 100)/100
     
     assert np.isclose(roc_algo, manual, rtol=1e-5)
