@@ -35,8 +35,8 @@ def calculate_features(df: pd.DataFrame) -> pd.DataFrame:
 
     # 2. ROC (Rate of Change)
     # roc_1h: (Close - Close_4) / Close_4
-    df['roc_1h'] = close.pct_change(4) * 100
-    df['roc_4h'] = close.pct_change(16) * 100
+    df['roc_1h'] = close.pct_change(4)
+    df['roc_4h'] = close.pct_change(16)
     
     # 3. RSI
     df['rsi_14'] = ta.rsi(close, length=14)
@@ -52,8 +52,8 @@ def calculate_features(df: pd.DataFrame) -> pd.DataFrame:
     if sma_200 is None: 
         sma_200 = pd.Series([np.nan]*len(df), index=df.index)
         
-    df['dist_sma50'] = (close - sma_50) / sma_50 * 10000
-    df['dist_sma200'] = (close - sma_200) / sma_200 * 10000
+    df['dist_sma50'] = (close - sma_50) / sma_50
+    df['dist_sma200'] = (close - sma_200) / sma_200
 
     # 5. Range (High - Low)
     df['range_1h'] = (df['high'].rolling(4).max() - df['low'].rolling(4).min()) / close * 10000

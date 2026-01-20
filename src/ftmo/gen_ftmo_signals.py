@@ -130,6 +130,14 @@ def run_signal_generation_2025():
     sell_model = lgb.LGBMClassifier(**cfg.LGB_PARAMS)
     sell_model.fit(X_train, y_sell)
     
+    # EXPORT MODELS FOR API
+    import joblib
+    model_dir = os.path.join(os.path.dirname(__file__), '../../models')
+    os.makedirs(model_dir, exist_ok=True)
+    joblib.dump(buy_model, os.path.join(model_dir, 'prod_buy.joblib'))
+    joblib.dump(sell_model, os.path.join(model_dir, 'prod_sell.joblib'))
+    print(f"Saved Production Models to {model_dir}")
+    
     # 5. Predict on 2025 Data
     if len(test_df) == 0:
         print("No test data for 2025!")
