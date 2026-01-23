@@ -11,7 +11,7 @@ This document defines the structure, data sources, and analytical methodology of
 - **Execution Protocol**: Definitive rules for the simulation.
     - **Limit Entry**: Assumes the bot places a limit order at the mid-price. 
     - **Passive Exits**: TP and SL are treated as limit orders where price must *touch* the target to trigger.
-    - **Time Barrier**: A hard "Exit at Market" rule (typically 2-4 hours) to prevent "zombie" trades.
+    - **Time Barrier**: A hard "Exit at Market" rule (2 Hours / 8 Bars) to prevent "zombie" trades.
 
 ### 0.2.1 Structural Divergence: Labeling vs. Execution (The "Safety Gap")
 A critical feature of the Titan MRM is the deliberate mismatch between how the model is trained and how it is deployed. This creates a "Margin of Safety."
@@ -19,9 +19,11 @@ A critical feature of the Titan MRM is the deliberate mismatch between how the m
 | Feature | Training (Labeling) | Production (Serving) | Purpose of Divergence |
 | :--- | :--- | :--- | :--- |
 | **Entry Method** | **Aggressive Market** (Ask Close) | **Passive Limit** (Mid Price) | Forces model to find alpha strong enough to "pay the spread" during training. |
-| **Exit Method** | **Market Trigger** | **Passive Limit** (Touch) | Simulation requires price to *touch* TP/SL, while training assumes instant fills at barriers. |
-| **Threshold** | **0.50 (Balanced)** | **0.65+ (Conservative)** | High-conviction filter to minimize False Positives in live execution. |
-| **Cost Modeling** | **Built-in Spread** | **Fixed Fee (0.5 BPS)** | Training overcomes raw spread; serving deducts institutional fees from net gains. |
+| **Target (TP)** | **5.0 BPS** | **5.0 BPS** | Surgical micro-scalp target. |
+| **Stop Loss (SL)** | **100.0 BPS** | **100.0 BPS** | Defensive wide stop to allow trades to "breathe" through noise. |
+| **Time Horizon** | **120 Minutes** (8 Bars) | **120 Minutes** | Syncs path-dependency between training and execution. |
+| **Threshold** | **0.50** (Class Parity) | **0.65 - 0.72** (High Conviction) | Minimizes False Positives and commission drag in live serving. |
+| **Cost Modeling** | **Built-in Spread** | **Fixed Fee (0.5 BPS)** | Training overcomes raw spread; serving deducts 0.5 BPS round-trip commission. |
 
 **The "Safety Gap" Logic**:
 By training on "Aggressive" market-entry labels (paying the spread) but executing with "Passive" limit orders (mid-price entry), we ensure that any model promoted by the MRM has a structural edge. If a model is profitable under aggressive "Labeling" conditions, its performance in a passive "Limit" environment (monitored by the MRM tick simulation) is significantly more robust.
