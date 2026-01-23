@@ -14,11 +14,11 @@ This document defines the structure, data sources, and analytical methodology of
     - **Time Barrier**: A hard "Exit at Market" rule (typically 2-4 hours) to prevent "zombie" trades.
 
 ## 1. Raw Model Performance
-**Goal**: Measure pure predictive power independent of execution.
+**Goal**: Measure pure predictive power independent of execution friction. These metrics are calculated using the **Out-of-Sample (OOS) Validation Set** and pre-computed **Triple Barrier Labels**.
 
-- **Predictive Precision (AUC)**: Measures how well the model discriminates between "TP" and "SL" outcomes. An AUC of 0.50 is random; 0.60+ is considered strong in high-frequency FX.
-- **Signal Probability Calibration**: Compares the model's reported confidence (e.g., "70% probability") against realized win rates. Perfect calibration means a 70% signal wins 70% of the time.
-- **Signal Density (Recall)**: Measures how many trading opportunities are available at each confidence threshold after applying cooldown filters (preventing multiple entries on the same price move).
+- **Predictive Precision (AUC)**: Measures how well the model discriminates between "TP" (1) and "SL" (0) outcomes. Uses the full OOS feature set (`X_val`) against realized labels. An AUC of 0.50 is random; 0.60+ is considered strong in high-frequency FX.
+- **Signal Probability Calibration**: Compares the model's reported confidence (Softmax probabilities) against realized win rates in the OOS set. Perfect calibration means a signal with 70% predicted probability wins exactly 70% of the time.
+- **Signal Density (Recall)**: Measures the volume of trading opportunities available at each confidence threshold. This uses the OOS signal stream but applies a **temporal cooldown filter** (typically 8 bars) to simulate realistic signal frequency and prevent over-counting.
 
 ## 2. Definitive Trading Performance (Tick Simulation)
 **Goal**: Simulate reality using 1-millisecond resolution tick data.
