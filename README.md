@@ -48,6 +48,7 @@ The **Execution Layer**. A lightweight bot that:
 
 The project is fully documented in the `docs/` directory:
 
+*   **[Micro-Scalping Strategy](docs/STRATEGY_MICRO_SCALPING.md)**: Details on the high-precision 5bps limit-order capture system.
 *   **[Technical Specification](docs/core/01_TECHNICAL_SPEC.md)**: Deep dive into the Alpha logic, Features, and Model Architecture.
 *   **[Deployment Manual](docs/ops/01_DEPLOYMENT_MANUAL.md)**: Guide to running the system via Docker Compose.
 *   **[Recreation Guide](docs/ops/02_RECREATION_GUIDE.md)**: Step-by-step instructions to reproduce the backtest results from scratch.
@@ -84,6 +85,7 @@ The Titan project evolved through a rigorous "Red Team" engineering process.
 *   **Phases 11-13**: Drift Mitigation & Low Volatility experiments (Regime Filtering).
 *   **Phases 14-16**: Production Architecture (API, Feature Parity, Docker).
 *   **Phases 17-20**: Titan Forge & Model Risk Management (Automated Retraining & Reporting).
+*   **Phases 21-34**: **Micro-Scalping Breakthrough** (High-precision 5bps capture, Limit Execution Audit).
 
 ---
 **Maintained By**: Titan Red Team

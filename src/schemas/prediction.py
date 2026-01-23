@@ -39,6 +39,7 @@ class PredictionRequest(BaseModel):
     history: Optional[List[OHLCBar]] = Field(None, description="Recent 15m OHLC bars (Min 200)")
     
     check_news: bool = Field(True, description="Whether to apply News Filter check")
+    current_time: Optional[datetime] = Field(None, description="Current bar time for news filter check")
 
     @validator('history')
     def validate_input(cls, v, values):

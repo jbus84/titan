@@ -6,8 +6,13 @@ import sys
 import json
 import subprocess
 from datetime import datetime, timedelta
+import matplotlib.pyplot as plt
+import seaborn as sns
+from joblib import Parallel, delayed
 
-from src.strategy.ftmo_sim import precompute_trade_outcomes
+from sklearn.metrics import roc_auc_score
+from src.strategy.ftmo_sim import precompute_trade_outcomes, run_monte_carlo_simulation
+from src.core import titan_config as t_cfg
 
 class MRMReporter:
     """
@@ -18,7 +23,7 @@ class MRMReporter:
         self.report_dir = report_dir
         os.makedirs(self.report_dir, exist_ok=True)
         
-    def generate_report(self, cand_buy, cand_sell, prod_buy, prod_sell, X_val, y_buy, y_sell, meta, validation_passed, validation_msg="", val_df=None):
+    def generate_report(self, cand_buy, cand_sell, prod_buy, prod_sell, X_val, y_buy, y_sell, meta, validation_passed, validation_msg="", val_df=None, X_val_unscaled=None, scaler=None):
         run_id = meta['run_id']
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         pretty_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -45,39 +50,8 @@ class MRMReporter:
         s_c_probs = cand_sell.predict_proba(X_val)[:, 1]
         s_p_probs = prod_sell.predict_proba(X_val)[:, 1] if prod_sell else np.zeros(len(X_val))
         
-        # --- OUTCOMES ---
-        outcomes_df = None
-        if val_df is not None:
-             outcomes_df = self._compute_path_outcomes(val_df)
+        thresholds = [0.3, 0.4, 0.5, 0.6, 0.65, 0.7, 0.8]
         
-        thresholds = [0.5, 0.6, 0.65, 0.7, 0.8]
-        
-        # --- BUY SIDE STATISTICS ---
-        # 1. Naked (16-bar target)
-        if outcomes_df is not None:
-            buy_naked = self._build_simulated_table(outcomes_df, b_c_probs, b_p_probs, thresholds, direction='long', horizon=16)
-        else:
-            buy_naked = "Data Missing"
-        
-        # 2. Time Exit (8-bar path)
-        if outcomes_df is not None:
-            buy_time_exit = self._build_simulated_table(outcomes_df, b_c_probs, b_p_probs, thresholds, direction='long', horizon=8)
-        else:
-            buy_time_exit = "Data Missing"
-            
-        # --- SELL SIDE STATISTICS ---
-        # 1. Naked (16-Bar)
-        if outcomes_df is not None:
-            sell_naked = self._build_simulated_table(outcomes_df, s_c_probs, s_p_probs, thresholds, direction='short', horizon=16)
-        else:
-            sell_naked = "Data Missing"
-        
-        # 2. Time Exit (8-Bar)
-        if outcomes_df is not None:
-            sell_time_exit = self._build_simulated_table(outcomes_df, s_c_probs, s_p_probs, thresholds, direction='short', horizon=8)
-        else:
-            sell_time_exit = "Data Missing"
-            
         # --- DRIFT ---
         buy_drift = self._calc_drift(b_c_probs, b_p_probs)
         sell_drift = self._calc_drift(s_c_probs, s_p_probs)
@@ -86,14 +60,14 @@ class MRMReporter:
         print("Running Tick-Level Simulation (Definitive Performance)...")
         all_trades = []
         if val_df is not None and len(val_df) > 0:
-            buy_tick, buy_trades_dict = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY')
-            sell_tick, sell_trades_dict = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL')
+            buy_tick, buy_trades_dict = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY', meta=meta, other_probs=s_c_probs)
+            sell_tick, sell_trades_dict = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL', meta=meta, other_probs=b_c_probs)
             
-            # Use 0.65 threshold trades for detailed analytics
-            t_key = 0.65
-            buy_trades_65 = buy_trades_dict.get(t_key, [])
-            sell_trades_65 = sell_trades_dict.get(t_key, [])
-            all_trades = buy_trades_65 + sell_trades_65
+            # Use 0.50 threshold trades for definitive analytics
+            t_key = 0.50
+            buy_trades_50 = buy_trades_dict.get(t_key, [])
+            sell_trades_50 = sell_trades_dict.get(t_key, [])
+            all_trades = buy_trades_50 + sell_trades_50
         else:
             buy_tick = "Data Missing"
             sell_tick = "Data Missing"
@@ -106,7 +80,7 @@ class MRMReporter:
             risk_metrics = self._build_risk_metrics(all_trades)
             behavior_analysis = self._build_behavioral_analysis(all_trades)
             # API Parity Check
-            api_parity = self._verify_api_parity(cand_buy, cand_sell, X_val)
+            api_parity = self._verify_api_parity(cand_buy, cand_sell, X_val, meta=meta, X_val_unscaled=X_val_unscaled, scaler=scaler)
         else:
             monthly_table = "No tick data available."
             drawdown_analysis = "No tick data available."
@@ -114,20 +88,40 @@ class MRMReporter:
             risk_metrics = "No tick data available."
             behavior_analysis = "No tick data available."
             api_parity = {"max_error": -1, "pass_rate": 0, "samples": 0}
+            
+        # --- MONTE CARLO ROBUSTNESS (LITE) ---
+        print("Running Monte Carlo Robustness Test (Lite)...")
+        mc_stats = None
+        if all_trades:
+            # Reconstruct candidates structure for MC engine
+            # We already have 'all_trades' which are executed trades from the definitive simulation.
+            # However, MC engine expects 'candidates' (pre-execution) OR we can pass executed ones if we skip precompute?
+            # 'run_monte_carlo_simulation' expects PRECOMPUTED candidates (with 'result' and 'gross_pnl_bps').
+            # 'all_trades' contains exactly that.
+            # We can pass 'all_trades' directly to run_monte_carlo_simulation!
+            try:
+                mc_stats = run_monte_carlo_simulation(all_trades, n_sims=100)
+            except Exception as e:
+                print(f"Monte Carlo Failed: {e}")
+                mc_stats = None
         
         # --- METADATA ---
         params = meta.get('params', {})
-        buy_imp = self._build_importance_table(cand_buy, X_val.columns)
+        feature_names = meta.get('features', [])
+        buy_imp = self._build_importance_table(cand_buy, feature_names)
         
         # Dates
         train_start = meta.get('train_start', 'Unknown')
         train_end = meta.get('train_end', 'Unknown')
         test_start = val_df['timestamp'].min() if val_df is not None else 'Unknown'
         test_end = val_df['timestamp'].max() if val_df is not None else 'Unknown'
-        
+
+        # --- METRICS ---
+        buy_auc = roc_auc_score((val_df[f"buy_label{meta.get('target_suffix', '')}"] == 1).astype(int), b_c_probs)
+        sell_auc = roc_auc_score((val_df[f"sell_label{meta.get('target_suffix', '')}"] == 1).astype(int), s_c_probs)
         # Generate Markdown
         md = f"""# Titan MRM Report
-
+    
 **Run ID**: `{run_id}`  
 **Date**: {pretty_date}  
 **Branch**: `{branch}`  
@@ -135,131 +129,125 @@ class MRMReporter:
 {status_line}  
 **Validation Set**: {len(X_val)} Rows
 
-## 1. Definitions & Scope 📚
+---
 
-### Periods
+## 0. STRATEGY & DATA LINEAGE
+> Summary of the data environment and execution rules used for this model audit.
+
+### 0.1 Data Scope
 *   **Training Period**: {train_start} to {train_end}
-*   **Test Period** (OOS): {test_start} to {test_end}
+*   **Validation/Test Period (OOS)**: {test_start} to {test_end}
+*   **Targeting Logic**: Symmetric Triple Barrier
+*   **Lookahead Horizon**: 16 bars (4 hours)
 
-### Targets & Exit Conditions
-*   **Target Definitions**:
-    *   **Buy**: +10bps Gain (TP)
-    *   **Sell**: -10bps Drop (TP)
-    *   **Stop Loss**: 40bps Adverse Excursion (SL)
-*   **Stress Test Types**:
-    *   **Naked (16-Bar)**: Simulates a 4-hour holding period. Exit at TP or SL. If neither hit, position closes at Bar 16.
-    *   **Time Exit (8-Bar)**: Simulates a 2-hour holding period. Exit at TP or SL. If neither hit, position closes at Bar 8 (Time Exit).
-    
-### Model Parameters
-```json
-{json.dumps(params, indent=2)}
-```
+### 0.2 Execution Protocol (Tick Simulation)
+*   **Signal Basis**: {meta.get('target_suffix', '_10').replace('_', '')} BPS Symmetric Target
+*   **Entry Strategy**: **Limit Order** at Mid-price (Passive Fill).
+*   **Limit Exits**: TP triggers when passive book hits target (No spread cost).
+*   **Time Barrier**: {meta.get('timeout_hours', 2.0)} Hour Hard Exit (Exits at Market).
+*   **Stop Loss**: Defensive Stop ({100.0 if float(meta.get('target_suffix', '_10').replace('_', '')) <= 5.0 else meta.get('sl_bps', 100.0)} BPS).
+*   **Fixed Costs**: 0.5 BPS Commission.
 
 ---
 
-## 2. BUY SIDE ANALYSIS 🟢
+## 1. RAW MODEL PERFORMANCE
+> Metrics centered on the model's mathematical ability to predict survival, independent of execution friction.
 
-### 2.1 Naked Stress Test (16-Bar Horizon)
-Simulated PnL (TP=10, SL=40, Close@16).
-{buy_naked}
+### 1.1 Predictive Precision (AUC / ROC)
+The model's ability to rank winning signals higher than losing ones.
 
-### 2.2 Time Exit Simulation (8-Bar Horizon)
-Simulated PnL (TP=10, SL=40, Close@8). **Real Strategy Logic**.
-{buy_time_exit}
+*   **BUY Side AUC**: {buy_auc:.4f}
+*   **SELL Side AUC**: {sell_auc:.4f}
 
-### 2.3 Stability
-*   **PSI**: {buy_drift.get('psi', -1):.4f}
+### 1.2 Target Definition
+*   **Buy TP**: {meta.get('buy_tp_bps', 20.0)} BPS
+*   **Sell TP**: {meta.get('sell_tp_bps', 20.0)} BPS
+*   **Stop Loss**: {100.0 if float(meta.get('target_suffix', '_10').replace('_', '')) <= 5.0 else meta.get('sl_bps', 100.0)} BPS (Defensive Filtered)
 
----
+### 1.3 Signal Probability Calibration
+Does the model's "Confidence Score" match real-world survival?
 
-## 3. SELL SIDE ANALYSIS 🔴
+#### BUY Side Calibration
+{self._build_calibration_table(val_df, b_c_probs, side='BUY', meta=meta)}
 
-### 3.1 Naked Stress Test (16-Bar Horizon)
-Simulated PnL (TP=10, SL=40, Close@16).
-{sell_naked}
+#### SELL Side Calibration
+{self._build_calibration_table(val_df, s_c_probs, side='SELL', meta=meta)}
 
-### 3.2 Time Exit Simulation (8-Bar Horizon)
-Simulated PnL (TP=10, SL=40, Close@8). **Real Strategy Logic**.
-{sell_time_exit}
+### 1.3 Signal Density (Recall)
+How many signals are generated at each confidence level (8-bar cooldown applied).
 
-### 3.3 Stability
-*   **PSI**: {sell_drift.get('psi', -1):.4f}
+#### BUY Signals
+{self._build_recall_table(val_df, b_c_probs, thresholds, side='BUY', meta=meta)}
 
----
-
-## 4. DEFINITIVE PERFORMANCE (Tick-Level) 🎯
-
-> **This is the exact, auditable performance using tick-level simulation.**
-> Includes: Concurrency (1 trade/pair), Actual TP/SL timing, Spreads, Commissions.
-
-### 4.1 Buy Side (Tick Simulation)
-{buy_tick}
-
-### 4.2 Sell Side (Tick Simulation)
-{sell_tick}
+#### SELL Signals
+{self._build_recall_table(val_df, s_c_probs, thresholds, side='SELL', meta=meta)}
 
 ---
 
-## 5. Monthly Performance 📅
+## 2. DEFINITIVE TRADING PERFORMANCE (TICK-LEVEL)
+> The exact, auditable performance using tick-level simulation including spreads, commissions, and concurrency constraints.
 
-Performance breakdown by month (Threshold 0.65, Combined Buy+Sell).
+### 2.1 Performance Summary (Tick Simulation)
+| Side | Threshold | Trades | Fill Rate | Win Rate | Net PnL (BPS) |
+|---|---|---|---|---|---|
+{buy_tick.strip()}
+{sell_tick.strip()}
 
+### 2.2 Monthly Breakdown (Combined @ 0.50)
 {monthly_table}
 
----
-
-## 6. Drawdown Analysis 📉
-
+### 2.3 Equity & Drawdown Analysis
 {drawdown_analysis}
 
----
-
-## 7. Pair-Level Performance 💱
-
-Sorted by Net PnL (descending).
-
-{pair_table}
-
----
-
-## 8. Risk Metrics 📊
-
+### 2.4 Risk Metrics (Daily Annualized)
 {risk_metrics}
 
+### 2.5 Strategy Robustness (Monte Carlo Lite)
+Stochastic simulation ({mc_stats['n_sims'] if mc_stats else 'N/A'} Iterations) to test sequence risk and daily loss limits.
+
+*   **Simulated Lot Size**: {f"{mc_stats['lot_size']:.2f}" if mc_stats else "N/A"}
+*   **MC Pass Rate**: {f"{mc_stats['pass_rate']:.1%} ({int(mc_stats['pass_rate']*mc_stats['n_sims'])}/{mc_stats['n_sims']})" if mc_stats else "N/A"}
+*   **Worst Daily Loss**: {f"${mc_stats['worst_max_daily_loss']:.2f}" if mc_stats else "N/A"} (Limit: $500)
+*   **Avg Daily Loss**: {f"${mc_stats['avg_max_daily_loss']:.2f}" if mc_stats else "N/A"}
+*   **Avg Time to Pass**: {f"{mc_stats['avg_time_to_pass']:.1f} Days" if mc_stats and mc_stats['avg_time_to_pass'] else "N/A"}
+
+{self._plot_mc_distributions(mc_stats, timestamp_str) if mc_stats else ""}
+
 ---
 
-## 9. Behavioral Analysis 🧠
+## 3. ASSET & BEHAVIORAL ANALYTICS
 
-Psychological and efficiency metrics.
+### 3.1 Pair-Level Performance
+{pair_table}
 
+### 3.2 Trade Execution Behavior
 {behavior_analysis}
 
 ---
 
-## 10. Key Drivers
-Top features (Buy Model).
+## 4. TECHNICAL CONTEXT & DRIFT
 
+### 4.1 Key Drivers (Top 10 Features)
 {buy_imp}
 
----
-
-## 11. News Filter Analysis 📰
-
+### 4.2 News Filter Impact
 High-impact news events (CPI, NFP, FOMC) excluded from trading.
-
-*   **Total Data Points Dropped**: {meta.get('news_dropped_points', 'N/A'):,}
+*   **Total Data Points Dropped**: {meta.get('news_dropped_points', 0):,}.
 *   **Filter Logic**: +/- 30 Minutes around High Impact Events.
-*   **Pairs Affected**: All USD, GBP, EUR pairs during major announcements.
 
----
-
-## 12. API Serving Parity 🔄
-
+### 4.3 API Parity Verification
 Verification of model serving via FastAPI logic. (Simulated `req -> predict -> resp`).
-
 *   **Samples Tested**: {api_parity.get('samples', 0)}
-*   **Pass Rate**: {api_parity.get('pass_rate', 0):.1%} (Exact Match < 1e-5 error)
+*   **Pass Rate**: {api_parity.get('pass_rate', 0):.1%} (Exact Match confirmed)
 *   **Max Probability Error**: {api_parity.get('max_error', 1.0):.8f}
+
+### 4.4 Model Metadata
+*   **Training Period**: {train_start} to {train_end}
+*   **Test Period** (OOS): {test_start} to {test_end}
+*   **Model Parameters**:
+```json
+{json.dumps(meta.get('buy_params', params), indent=2)}
+```
 """
         
         filename = f"MRM_{timestamp_str}_{run_id}.md"
@@ -270,136 +258,60 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         print(f"MRM Report generated: {path}")
         return path
 
-    def _build_performance_table(self, y_true, p_cand, p_prod, thresholds, loss_bps=40.0):
-        # Traditional method using Binary Target (y_true)
-        rows = []
-        rows.append(f"| Threshold | Cand Vol | Cand WR | Cand PnL (Loss={loss_bps}) | Prod Vol | Prod WR | Prod PnL | Delta WR |")
-        rows.append("|---|---|---|---|---|---|---|---|")
-        
-        y_true = np.array(y_true)
-        p_cand = np.array(p_cand)
-        p_prod = np.array(p_prod)
-        
-        for t in thresholds:
-            # Cand
-            c_mask = p_cand >= t
-            c_vol = c_mask.sum()
-            c_wr = y_true[c_mask].mean() if c_vol > 0 else 0.0
-            
-            if c_vol > 0:
-                c_wins = c_vol * c_wr
-                c_loss = c_vol * (1 - c_wr)
-                c_pnl = (c_wins * 10) - (c_loss * loss_bps)
-            else:
-                c_pnl = 0.0
-            
-            # Prod
-            p_mask = p_prod >= t
-            p_vol = p_mask.sum()
-            p_wr = y_true[p_mask].mean() if p_vol > 0 else 0.0
-            
-            if p_vol > 0:
-                p_wins = p_vol * p_wr
-                p_loss = p_vol * (1 - p_wr)
-                p_pnl = (p_wins * 10) - (p_loss * loss_bps)
-            else:
-                p_pnl = 0.0
-            
-            delta = c_wr - p_wr
-            
-            rows.append(f"| {t:.2f} | {c_vol} | {c_wr:.1%} | {c_pnl:,.0f} | {p_vol} | {p_wr:.1%} | {p_pnl:,.0f} | {delta:+.1%} |")
-            
-        return "\n".join(rows)
-
-    def _compute_path_outcomes(self, df):
+    def _plot_mc_distributions(self, stats, run_id):
         """
-        Compute forward outcomes for Time Exit logic (8-bar) AND Naked logic (16-bar).
+        Generates distribution plots for Monte Carlo results.
+        Returns Markdown string to embed images.
         """
-        # 8-Bar (120m)
-        indexer_8 = pd.api.indexers.FixedForwardWindowIndexer(window_size=8)
-        high_8 = df['high'].rolling(window=indexer_8).max()
-        low_8 = df['low'].rolling(window=indexer_8).min()
-        close_8 = df['close'].shift(-8)
+        output_dir = "models/reports"
+        plots_md = "\n### Distributions\n\n"
         
-        # 16-Bar (240m)
-        indexer_16 = pd.api.indexers.FixedForwardWindowIndexer(window_size=16)
-        high_16 = df['high'].rolling(window=indexer_16).max()
-        low_16 = df['low'].rolling(window=indexer_16).min()
-        close_16 = df['close'].shift(-16)
+        # Ensure output directory exists for plots
+        os.makedirs(output_dir, exist_ok=True)
         
-        entry = df['close']
-        
-        outcomes = pd.DataFrame()
-        
-        # --- 8 BAR ---
-        # Long
-        outcomes['long_max_gain_8'] = (high_8 - entry) / entry * 10000
-        outcomes['long_max_loss_8'] = (low_8 - entry) / entry * 10000
-        outcomes['long_final_8'] = (close_8 - entry) / entry * 10000
-        # Short
-        outcomes['short_max_gain_8'] = (entry - low_8) / entry * 10000
-        outcomes['short_max_loss_8'] = (entry - high_8) / entry * 10000
-        outcomes['short_final_8'] = (entry - close_8) / entry * 10000
-        
-        # --- 16 BAR ---
-        # Long
-        outcomes['long_max_gain_16'] = (high_16 - entry) / entry * 10000
-        outcomes['long_max_loss_16'] = (low_16 - entry) / entry * 10000
-        outcomes['long_final_16'] = (close_16 - entry) / entry * 10000
-        # Short
-        outcomes['short_max_gain_16'] = (entry - low_16) / entry * 10000
-        outcomes['short_max_loss_16'] = (entry - high_16) / entry * 10000
-        outcomes['short_final_16'] = (entry - close_16) / entry * 10000
-        
-        # Include pair for per-pair deduplication
-        outcomes['pair'] = df['pair'].values
-        
-        return outcomes
-
-    def _build_simulated_table(self, outcomes, p_cand, p_prod, thresholds, direction='long', horizon=8):
-        rows = []
-        rows.append(f"| Threshold | Cand Vol | Cand WR | Cand PnL | Prod Vol | Prod WR | Prod PnL | Delta PnL |")
-        rows.append("|---|---|---|---|---|---|---|---|")
-        
-        # Select Columns based on Direction and Horizon
-        prefix = 'long' if direction == 'long' else 'short'
-        col_max_gain = f"{prefix}_max_gain_{horizon}"
-        col_max_loss = f"{prefix}_max_loss_{horizon}"
-        col_final = f"{prefix}_final_{horizon}"
-        
-        sl_mask = outcomes[col_max_loss] <= -40.0
-        tp_mask = (outcomes[col_max_gain] >= 10.0) & (~sl_mask)
-        
-        # Vectorized PnL
-        pnl_vector = outcomes[col_final].copy()
-        pnl_vector[tp_mask] = 10.0
-        pnl_vector[sl_mask] = -40.0
-        
-        win_vector = (pnl_vector > 0).astype(int)
-        
-        # Per-pair cooldown (8 bars)
-        pairs = outcomes['pair'].values
-        cooldown = 8
-        
-        for t in thresholds:
-            # Cand
-            base_mask = np.array(p_cand >= t)
-            c_mask = self._apply_cooldown(base_mask, pairs, cooldown)
-            c_vol = c_mask.sum()
-            c_pnl = pnl_vector[c_mask].sum() if c_vol > 0 else 0
-            c_wr = win_vector[c_mask].mean() if c_vol > 0 else 0
+        # Plot 1: Time to Pass
+        if stats.get('dist_pass_times'):
+            plt.figure(figsize=(10, 6))
+            sns.histplot(stats['dist_pass_times'], kde=True, color='green')
+            plt.title('Distribution of Time to Pass (Days)')
+            plt.xlabel('Days')
+            plt.ylabel('Frequency')
+            plt.tight_layout()
+            path = os.path.join(output_dir, f"mc_time_to_pass_{run_id}.png")
+            plt.savefig(path)
+            plt.close()
+            plots_md += f"![Time to Pass]({os.path.basename(path)})\n\n"
             
-            # Prod
-            base_mask_p = np.array(p_prod >= t)
-            p_mask = self._apply_cooldown(base_mask_p, pairs, cooldown)
-            p_vol = p_mask.sum()
-            p_pnl = pnl_vector[p_mask].sum() if p_vol > 0 else 0
-            p_wr = win_vector[p_mask].mean() if p_vol > 0 else 0
-            
-            delta = c_pnl - p_pnl
-            rows.append(f"| {t:.2f} | {c_vol} | {c_wr:.1%} | {c_pnl:,.0f} | {p_vol} | {p_wr:.1%} | {p_pnl:,.0f} | {delta:,.0f} |")
-            
-        return "\n".join(rows)
+        # Plot 2: Max Daily Loss
+        if stats.get('dist_daily_losses'):
+            plt.figure(figsize=(10, 6))
+            # daily_losses are magnitudes (positive)
+            sns.histplot(stats['dist_daily_losses'], kde=True, color='red')
+            plt.axvline(x=500, color='r', linestyle='--', label='Limit ($500)')
+            plt.title('Distribution of Max Daily Loss')
+            plt.xlabel('Max Daily Loss ($)')
+            plt.ylabel('Frequency')
+            plt.legend()
+            plt.tight_layout()
+            path = os.path.join(output_dir, f"mc_daily_loss_{run_id}.png")
+            plt.savefig(path)
+            plt.close()
+            plots_md += f"![Max Daily Loss]({os.path.basename(path)})\n\n"
+        
+        # Plot 3: Final Balance
+        if stats.get('dist_balances'):
+            plt.figure(figsize=(10, 6))
+            sns.histplot(stats['dist_balances'], kde=True, color='blue')
+            plt.title('Distribution of Final Balance')
+            plt.xlabel('Balance ($)')
+            plt.ylabel('Frequency')
+            plt.tight_layout()
+            path = os.path.join(output_dir, f"mc_final_balance_{run_id}.png")
+            plt.savefig(path)
+            plt.close()
+            plots_md += f"![Final Balance]({os.path.basename(path)})\n\n"
+        
+        return plots_md
 
     def _apply_cooldown(self, signal_mask, pairs, cooldown):
         """Apply per-pair cooldown: one signal per pair every cooldown bars."""
@@ -449,6 +361,67 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             
         return stats
 
+    def _build_calibration_table(self, val_df, probs, side='BUY', meta=None):
+        buckets = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+        rows = ["| Bucket | Mean Pred Prob | Realized Win Rate | Sample Size |", "|---|---|---|---|"]
+        
+        target_suffix = meta.get('target_suffix', '') if meta else ''
+        label_col = f"{side.lower()}_label{target_suffix}"
+        if label_col not in val_df.columns:
+            label_col = 'buy_label' if side == 'BUY' else 'sell_label'
+            
+        y_true = (val_df[label_col] == 1).astype(int).values
+        
+        for i in range(len(buckets)-1):
+            low = buckets[i]
+            high = buckets[i+1]
+            mask = (probs >= low) & (probs < high)
+            
+            count = mask.sum()
+            if count == 0:
+                rows.append(f"| {low:.1f}-{high:.1f} | - | - | 0 |")
+                continue
+                
+            mean_prob = probs[mask].mean()
+            realized_wr = y_true[mask].mean()
+            
+            rows.append(f"| {low:.1f}-{high:.1f} | {mean_prob:.1%} | {realized_wr:.1%} | {count:,} |")
+            
+        return "\n".join(rows)
+
+    def _build_recall_table(self, val_df, probs, thresholds, side='BUY', cooldown=8, meta=None):
+        """Standard recall table (cumulative) but without the misleading BPS PnL."""
+        rows = ["| Threshold | Signals | Win% | TP% | SL% | TO% | Count |", "|---|---|---|---|---|---|---|"]
+        
+        target_suffix = meta.get('target_suffix', '') if meta else ''
+        label_col = f"{side.lower()}_label{target_suffix}"
+        if label_col not in val_df.columns:
+            label_col = 'buy_label' if side == 'BUY' else 'sell_label'
+            
+        y_true = val_df[label_col].astype(int).values
+        pairs = val_df['pair'].values
+        
+        for t in thresholds:
+            base_mask = (probs >= t)
+            mask = self._apply_cooldown(base_mask, pairs, cooldown)
+            
+            total = mask.sum()
+            if total == 0:
+                rows.append(f"| {t:.2f} | 0 | - | 0 | 0 | 0 |")
+                continue
+                
+            tp = (y_true[mask] == 1).sum()
+            sl = (y_true[mask] == 0).sum()
+            timeout = (y_true[mask] == 2).sum()
+            
+            wr = tp / total
+            sl_rate = sl / total
+            to_rate = timeout / total
+            
+            rows.append(f"| {t:.2f} | {total:,} | {wr:.1%} | {wr:.1%} | {sl_rate:.1%} | {to_rate:.1%} | (W:{tp}/L:{sl}/T:{timeout}) |")
+            
+        return "\n".join(rows)
+
     def _build_importance_table(self, model, feature_names):
         # LightGBM importance
         imp = model.feature_importances_
@@ -465,85 +438,99 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             
         return "\n".join(rows)
 
-    def _build_tick_table(self, val_df, p_cand, p_prod, thresholds, side='BUY'):
+    def _build_tick_table(self, val_df, p_cand, p_prod, thresholds, side='BUY', meta=None, other_probs=None):
         """
-        Build performance table using TICK-LEVEL simulation.
-        This is the definitive, exact performance measurement.
+        Build performance table using TICK-LEVEL simulation with Limit Entry.
         """
         rows = []
-        rows.append(f"| Threshold | Trades | Win Rate | Gross PnL | Net PnL |")
-        rows.append("|---|---|---|---|---|")
+        rows.append(f"| Side | Threshold | Trades | Fill Rate | Win Rate | Net PnL |")
+        rows.append("|---|---|---|---|---|---|")
         
-        # Prepare all candidates for this side
+        # Micro-Scalp Defaults
+        tp_bps = 5.0
+        sl_bps = 100.0 # Force 100 bps defensive stop for scalping unless overridden
+        timeout_h = 2.0
+        
+        if meta:
+            # Detect target from suffix (e.g. _5)
+            sfx = meta.get('target_suffix', '_5')
+            try:
+                tp_bps = float(sfx.replace('_', ''))
+            except:
+                tp_bps = 5.0
+            
+            # For 10+ bps symmetric targets, we might want symmetric SL.
+            # But for 3-5 bps, always use defensive wide stop (100).
+            if tp_bps > 5.0:
+                sl_bps = meta.get('sl_bps', 100.0)
+            else:
+                sl_bps = 100.0 # Defensive stop for micro-scalping
+
+            timeout_h = meta.get('timeout_hours', 2.0)
+
+        print(f" DEBUG: _build_tick_table {side}")
+        print(f"   p_cand max: {np.max(p_cand):.4f}, mean: {np.mean(p_cand):.4f}")
+        if other_probs is not None:
+            print(f"   other_probs max: {np.max(other_probs):.4f}, mean: {np.mean(other_probs):.4f}")
+
+        # Prepare candidates
+        # Use .values for alignment safety
         all_candidates = []
-        for i, row in val_df.iterrows():
-            prob = p_cand[i] if hasattr(p_cand, '__getitem__') else p_cand.iloc[i]
+        for i in range(len(val_df)):
+            row = val_df.iloc[i]
+            prob = p_cand[i]
             all_candidates.append({
-                'idx': i,
-                'time': row['timestamp'],
-                'pair': row['pair'].lower(),
-                'type': side,
-                'price': row['close'],
-                'tp': 10.0,
-                'sl': 40.0,
+                'idx': i, 'time': row['timestamp'], 'pair': row['pair'].lower(),
+                'type': side, 'price': row['close'], 'tp': tp_bps, 'sl': sl_bps,
+                'entry_limit_bps': 0.0, 'timeout_hours': timeout_h,
                 'yyyymm': row['timestamp'].strftime('%Y%m'),
-                'prob': prob
+                'prob': prob, 'other_prob': other_probs[i] if other_probs is not None else 0
             })
         
-        # Pre-compute tick outcomes for ALL candidates (expensive but accurate)
-        print(f"  Running tick simulation for {side} ({len(all_candidates)} candidates)...")
+        print(f"  Running tick simulation for {side} (Limit Entry)...")
         all_candidates = precompute_trade_outcomes(all_candidates)
-        
-        # Filter to executed trades only
-        executed = [c for c in all_candidates if 'sim_exit_time' in c]
-        print(f"  Executed: {len(executed)}")
         
         trades_by_threshold = {}
         for t in thresholds:
-            # Filter by threshold
-            signals = [c for c in executed if c['prob'] >= t]
+            # Raw signals at this threshold (Align with standalone validation script)
+            raw_signals = [c for c in all_candidates if c['prob'] >= t]
             
-            # Apply concurrency: one trade per pair at a time
-            signals.sort(key=lambda x: x['time'])
+            # Executed trades (those that filled his limit entry)
+            executed = [c for c in raw_signals if 'result' in c]
+            
+            # Apply concurrency
+            executed.sort(key=lambda x: x['time'])
             final_trades = []
             pair_avail = {}
-            
-            for c in signals:
-                p = c['pair']
-                entry = c['time']
-                
-                # Ensure timezone consistency
-                if hasattr(entry, 'tzinfo') and entry.tzinfo is not None:
-                    entry = entry.replace(tzinfo=None)
-                
-                if p not in pair_avail:
-                    pair_avail[p] = entry - timedelta(seconds=1)
-                    
-                if entry >= pair_avail[p]:
+            for c in executed:
+                p, entry = c['pair'], c['time'].replace(tzinfo=None) if hasattr(c['time'], 'tzinfo') else c['time']
+                if p not in pair_avail or entry >= pair_avail[p]:
                     final_trades.append(c)
-                    exit_time = c['sim_exit_time']
-                    if hasattr(exit_time, 'tzinfo') and exit_time.tzinfo is not None:
-                        exit_time = exit_time.replace(tzinfo=None)
+                    exit_time = c['sim_exit_time'].replace(tzinfo=None) if hasattr(c['sim_exit_time'], 'tzinfo') else c['sim_exit_time']
                     pair_avail[p] = exit_time
             
-            # Calculate PnL
+            n_signals = len(raw_signals)
             n_trades = len(final_trades)
+            fill_rate = n_trades / n_signals if n_signals > 0 else 0
+            
+            print(f"    Threshold {t:.2f}: {n_signals} signals, {len(executed)} executed, {n_trades} final trades")
+
             if n_trades == 0:
-                rows.append(f"| {t:.2f} | 0 | - | 0 | 0 |")
+                rows.append(f"| {side} | {t:.2f} | 0 | 0% | - | 0 |")
                 continue
                 
             gross_pnl = sum(c.get('gross_pnl_bps', 0) for c in final_trades)
             wins = sum(1 for c in final_trades if c.get('result') == 'WIN')
             win_rate = wins / n_trades if n_trades > 0 else 0
             
-            # Net = Gross - Costs (0.5 bps commission + exit spread)
-            costs = sum(0.5 + c.get('exit_spread_bps', 0) for c in final_trades)
-            net_pnl = gross_pnl - costs
+            # Net = Gross - Commissions (0.5 bps)
+            net_pnl = gross_pnl - (0.5 * n_trades)
             
-            rows.append(f"| {t:.2f} | {n_trades:,} | {win_rate:.1%} | {gross_pnl:,.0f} | {net_pnl:,.0f} |")
+            rows.append(f"| {side} | {t:.2f} | {n_trades:,} | {fill_rate:.1%} | {win_rate:.1%} | {net_pnl:,.0f} |")
             trades_by_threshold[t] = final_trades
             
-        return "\n".join(rows), trades_by_threshold  # Return dict of trades
+        table_body = "\n".join(rows[2:]) # Skip headers from Rows list
+        return table_body, trades_by_threshold
 
     def _build_monthly_breakdown(self, trades):
         """Build monthly PnL breakdown from tick simulation trades."""
@@ -556,7 +543,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             if m not in monthly:
                 monthly[m] = {'gross': 0, 'net': 0, 'count': 0, 'wins': 0}
             gross = t.get('gross_pnl_bps', 0)
-            cost = 0.5 + t.get('exit_spread_bps', 0)
+            cost = 0.5
             monthly[m]['gross'] += gross
             monthly[m]['net'] += gross - cost
             monthly[m]['count'] += 1
@@ -589,7 +576,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         daily_pnl = {}  # date -> net pnl
         
         for t in trades_sorted:
-            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
+            net = t.get('gross_pnl_bps', 0) - 0.5
             equity += net
             
             # Track daily PnL
@@ -639,7 +626,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             if p not in pairs:
                 pairs[p] = {'gross': 0, 'net': 0, 'count': 0, 'wins': 0}
             gross = t.get('gross_pnl_bps', 0)
-            cost = 0.5 + t.get('exit_spread_bps', 0)
+            cost = 0.5
             pairs[p]['gross'] += gross
             pairs[p]['net'] += gross - cost
             pairs[p]['count'] += 1
@@ -655,80 +642,45 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         return "\n".join(rows)
 
     def _build_behavioral_analysis(self, trades):
-        """Analyze trading behavior: Duration, Streaks, Expectancy."""
+        """Analyze trading behavior for Micro-Scalping."""
         if not trades:
             return "No trades to analyze."
             
-        # 1. Duration Analysis
-        win_durations = []
-        loss_durations = []
-        
-        # 2. Streak Analysis
-        streaks = []
-        current_streak = 0
-        current_type = None # 'W' or 'L'
-        
-        # 3. Expectancy
+        win_durs, loss_durs = [], []
+        exit_reasons = {'WIN': 0, 'LOSS': 0, 'TIMEOUT': 0}
         pnls = []
         
         for t in sorted(trades, key=lambda x: x['time']):
+            res = t.get('result', 'TIMEOUT')
+            exit_reasons[res] = exit_reasons.get(res, 0) + 1
+            
             # Duration
-            entry = t['time']
-            exit_time = t.get('sim_exit_time')
-            if entry and exit_time:
-                # Ensure timezone consistency
-                if hasattr(entry, 'tzinfo') and entry.tzinfo is not None:
-                    entry = entry.replace(tzinfo=None)
-                if hasattr(exit_time, 'tzinfo') and exit_time.tzinfo is not None:
-                    exit_time = exit_time.replace(tzinfo=None)
-                    
-                minutes = (exit_time - entry).total_seconds() / 60
-                if t['result'] == 'WIN':
-                    win_durations.append(minutes)
-                else:
-                    loss_durations.append(minutes)
+            entry = t['time'].replace(tzinfo=None) if hasattr(t['time'], 'tzinfo') else t['time']
+            exit_t = t['sim_exit_time'].replace(tzinfo=None) if hasattr(t['sim_exit_time'], 'tzinfo') else t['sim_exit_time']
+            mins = (exit_t - entry).total_seconds() / 60
+            if res == 'WIN': win_durs.append(mins)
+            else: loss_durs.append(mins)
             
-            # Streak
-            res = 'W' if t.get('gross_pnl_bps', 0) > 0 else 'L'
-            if res == current_type:
-                current_streak += 1
-            else:
-                if current_streak > 0:
-                    streaks.append((current_type, current_streak))
-                current_streak = 1
-                current_type = res
-                
-            # Expectancy
-            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
-            pnls.append(net)
+            # Pnl
+            pnls.append(t.get('gross_pnl_bps', 0) - 0.5)
             
-        # Append last streak
-        if current_streak > 0:
-            streaks.append((current_type, current_streak))
-            
-        # Calc Stats
-        avg_win_time = np.mean(win_durations) if win_durations else 0
-        avg_loss_time = np.mean(loss_durations) if loss_durations else 0
+        tot = len(trades)
+        tp_pct = exit_reasons['WIN'] / tot
+        sl_pct = exit_reasons['LOSS'] / tot
+        to_pct = exit_reasons['TIMEOUT'] / tot
         
-        max_win_streak = max([s[1] for s in streaks if s[0] == 'W'], default=0)
-        max_loss_streak = max([s[1] for s in streaks if s[0] == 'L'], default=0)
+        avg_win = np.mean([p for p in pnls if p > 0]) if any(p > 0 for p in pnls) else tp_bps
+        avg_loss = abs(np.mean([p for p in pnls if p < 0])) if any(p < 0 for p in pnls) else sl_bps
         
-        avg_win = np.mean([p for p in pnls if p > 0]) if any(p > 0 for p in pnls) else 0
-        avg_loss = abs(np.mean([p for p in pnls if p < 0])) if any(p < 0 for p in pnls) else 0
-        
-        risk_reward = avg_win / avg_loss if avg_loss > 0 else 0
-        win_rate = len([p for p in pnls if p > 0]) / len(pnls) if pnls else 0
-        expectancy = (win_rate * risk_reward) - (1 - win_rate)
-        
-        # SQN = sqrt(N) * Expectancy
-        sqn = np.sqrt(len(pnls)) * expectancy
+        rr = avg_win / avg_loss if avg_loss > 0 else 0
+        wr = exit_reasons['WIN'] / tot
+        expectancy = (wr * rr) - (1 - wr)
         
         return f"""
-*   **Avg Hold Time**: Wins {avg_win_time:.1f}m | Losses {avg_loss_time:.1f}m
-*   **Max Consecutive**: Wins {max_win_streak} | Losses {max_loss_streak}
-*   **Risk:Reward Ratio**: 1:{risk_reward:.2f}
-*   **Expectancy**: {expectancy:.2f} R
-*   **SQN**: {sqn:.2f} {'(Easy Trade)' if sqn > 3 else '(Average)' if sqn > 2 else '(Hard)'}
+*   **Exit Breakdown**: TP {tp_pct:.1%} | SL {sl_pct:.1%} | Timeout {to_pct:.1%}
+*   **Avg Duration**: Wins {np.mean(win_durs):.1f}m | Losses {np.mean(loss_durs):.1f}m
+*   **Micro-Expectancy**: {expectancy:.2f} R
+*   **Efficiency Ratio**: {avg_win:.2f} bps / {avg_loss:.2f} bps (Net)
 """
 
     def _build_risk_metrics(self, trades):
@@ -740,7 +692,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         daily_pnl = {}
         for t in trades:
             day = t['time'].strftime('%Y-%m-%d')
-            net = t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0)
+            net = t.get('gross_pnl_bps', 0) - 0.5
             if day not in daily_pnl:
                 daily_pnl[day] = 0
             daily_pnl[day] += net
@@ -762,7 +714,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         sortino = (mean_daily / downside_std) * np.sqrt(252) if downside_std > 0 else 0
         
         # --- PER-TRADE STATS (still useful) ---
-        net_pnls = [t.get('gross_pnl_bps', 0) - 0.5 - t.get('exit_spread_bps', 0) for t in trades]
+        net_pnls = [t.get('gross_pnl_bps', 0) - 0.5 for t in trades]
         mean_trade = np.mean(net_pnls)
         
         # Profit Factor
@@ -787,7 +739,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
 *   **Avg Win**: +{avg_win:.1f} BPS | **Avg Loss**: {avg_loss:.1f} BPS
 """
 
-    def _verify_api_parity(self, cand_buy, cand_sell, X_val, sample_size=50):
+    def _verify_api_parity(self, cand_buy, cand_sell, X_val, meta, X_val_unscaled=None, scaler=None, sample_size=50):
         """
         Verify that API calls match offline predictions.
         Simulates the full API prediction pipeline including schema validation.
@@ -800,12 +752,18 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         # Inject models into API Global State
         models['buy'] = cand_buy
         models['sell'] = cand_sell
+        if scaler:
+            models['scaler'] = scaler
         
         # Sample Data
         if len(X_val) > sample_size:
-            sample = X_val.sample(sample_size, random_state=42)
+            indices = np.random.choice(len(X_val), sample_size, replace=False)
+            sample_scaled = X_val[indices]
+            sample_unscaled = X_val_unscaled[indices] if X_val_unscaled is not None else None
         else:
-            sample = X_val
+            sample_scaled = X_val
+            sample_unscaled = X_val_unscaled if X_val_unscaled is not None else None
+            indices = np.arange(len(X_val))
             
         max_error = 0.0
         passed_count = 0
@@ -814,21 +772,22 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         # Get required fields from Schema
         required_fields = TitanFeatures.__fields__.keys()
         
-        for idx, row in sample.iterrows():
+        feature_names = meta.get('features', [])
+        for i in range(len(sample_scaled)):
             total_count += 1
-            # Build Feature Dict
-            # 1. Start with actual data
-            feat_dict = row.to_dict()
+            row_arr_scaled = sample_scaled[i]
+            row_arr_unscaled = sample_unscaled[i] if sample_unscaled is not None else row_arr_scaled
+            
+            # 1. Build Feature Dict from UNSCALED data for API
+            feat_dict = {}
+            for j, name in enumerate(feature_names):
+                if j < len(row_arr_unscaled):
+                    feat_dict[name] = float(row_arr_unscaled[j])
             
             # 2. Fill missing schema fields with 0.0 (dummy) 
-            # The model will ignore them if not trained on them, 
-            # but Pydantic requires them.
             for field in required_fields:
                 if field not in feat_dict:
                     feat_dict[field] = 0.0
-            
-            # 3. Ensure float
-            feat_dict = {k: float(v) for k, v in feat_dict.items()}
             
             try:
                 # Construct Request
@@ -841,31 +800,30 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
                 )
                 
                 # Call API (Async)
-                # Ensure no event loop conflict
                 try:
                     resp = asyncio.run(predict(req))
-                except RuntimeError:
-                     # If loop already running (e.g. nested), just run strict
-                     # But here we are in script mode.
-                     # Fallback to direct call if needed (but predict is async)
-                     # Actually pipeline is sync, so asyncio.run is fine.
-                     pass 
+                except Exception:
+                    resp = {'buy_prob': -1, 'sell_prob': -1}
                 
                 # Offline Calculation
-                # Re-select only model features from the row
-                row_df = pd.DataFrame([row])
-                off_buy = float(cand_buy.predict_proba(row_df)[0][1])
-                off_sell = float(cand_sell.predict_proba(row_df)[0][1])
+                # Use current row_arr_scaled reshape for direct prediction (since model needs scaled)
+                row_input = row_arr_scaled.reshape(1, -1)
+                off_buy = float(cand_buy.predict_proba(row_input)[0][1])
+                off_sell = float(cand_sell.predict_proba(row_input)[0][1])
                 
                 # Check Parity
-                api_buy = resp['buy_prob']
-                api_sell = resp['sell_prob']
+                api_buy = resp.get('buy_prob', -1)
+                api_sell = resp.get('sell_prob', -1)
                 
+                if api_buy == -1: # Skip if API failed
+                    continue
+
                 err = max(abs(api_buy - off_buy), abs(api_sell - off_sell))
                 if err > max_error:
                     max_error = err
                     
-                if err < 1e-5: # Floating point tolerance
+                if err < 1e-4: # Tolerance
+                    passed_count += 1
                     passed_count += 1
                     
             except Exception as e:

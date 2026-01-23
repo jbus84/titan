@@ -17,9 +17,12 @@ class TitanPromoter:
             
         cand_buy = meta['buy_path']
         cand_sell = meta['sell_path']
+        # Scaler path is in the same directory as models
+        cand_scaler = os.path.join(os.path.dirname(cand_buy), "scaler.joblib")
         
         prod_buy = os.path.join(self.model_dir, "prod_buy.joblib")
         prod_sell = os.path.join(self.model_dir, "prod_sell.joblib")
+        prod_scaler = os.path.join(self.model_dir, "prod_scaler.joblib")
         
         # 1. Backup Existing
         if os.path.exists(prod_buy):
@@ -29,11 +32,16 @@ class TitanPromoter:
             
             shutil.copy(prod_buy, os.path.join(backup_dir, "prod_buy.joblib"))
             shutil.copy(prod_sell, os.path.join(backup_dir, "prod_sell.joblib"))
+            if os.path.exists(prod_scaler):
+                shutil.copy(prod_scaler, os.path.join(backup_dir, "prod_scaler.joblib"))
             print(f"Archived current production to {backup_dir}")
             
         # 2. Promote New
         shutil.copy(cand_buy, prod_buy)
         shutil.copy(cand_sell, prod_sell)
+        if os.path.exists(cand_scaler):
+            shutil.copy(cand_scaler, prod_scaler)
+            print("Promoted feature scaler.")
         
         # 3. Update Manifest
         manifest_path = os.path.join(self.model_dir, "manifest.json")

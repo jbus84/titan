@@ -2,6 +2,7 @@ import polars as pl
 import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta, timezone
+from joblib import Parallel, delayed
 import glob
 import os
 import sys
@@ -33,6 +34,7 @@ def get_usd_conversion_rate(pair, current_price):
     USDJPY -> Quote JPY -> 1/Price (approx 1/145)
     EURGBP -> Quote GBP -> Price(GBPUSD) (approx 1.25)
     """
+    pair = pair.upper()
     # Case 1: USD Quote (EURUSD, GBPUSD, AUDUSD, NZDUSD)
     if pair.endswith('USD'):
         return 1.0
@@ -145,11 +147,13 @@ def precompute_trade_outcomes(candidates):
             
             for c in group_cands:
                 entry_time = c['time']
-                expiry_time = entry_time + timedelta(hours=4)
+                # User Pivot: 2-hour timeout (8 bars) for micro-scalping
+                timeout_hours = c.get('timeout_hours', 4)
+                expiry_time = entry_time + timedelta(hours=timeout_hours)
                 
-                # SearchSorted
-                start_val = np.datetime64(entry_time)
-                end_val = np.datetime64(expiry_time)
+                # SearchSorted (strip tz to match np.datetime64)
+                start_val = np.datetime64(entry_time.replace(tzinfo=None))
+                end_val = np.datetime64(expiry_time.replace(tzinfo=None))
                 
                 start_idx = np.searchsorted(ts_arr, start_val)
                 end_idx = np.searchsorted(ts_arr, end_val)
@@ -165,44 +169,86 @@ def precompute_trade_outcomes(candidates):
                 c['entry_spread_bps'] = spread_slice[0]
                 entry_price_sim = c['price']
                 
-                # Check Outcome
+                # Check Outcome - Use BID/ASK not MID (matches broker execution)
+                # For BUY: TP triggers when BID >= tp_price, SL triggers when BID <= sl_price
+                # For SELL: TP triggers when ASK <= tp_price, SL triggers when ASK >= sl_price
+                bid_slice = bid_arr[start_idx:end_idx]
+                ask_slice = ask_arr[start_idx:end_idx]
+                
                 if c['type'] == 'BUY':
+                    # Entry logic: Limit vs Market
+                    limit_bps = c.get('entry_limit_bps', None)
+                    if limit_bps is not None:
+                        # Limit price is entry_price + limit_bps (negative for passive)
+                        limit_price = c['price'] * (1 + limit_bps/10000)
+                        # We fill when BID hits our limit (passive) or ASK hits our limit (aggressive)
+                        # Let's assume passive limit: fill when BID <= limit_price
+                        fill_hits = np.where(bid_slice <= limit_price)[0]
+                        if len(fill_hits) == 0:
+                            continue # No entry
+                        fill_idx = fill_hits[0]
+                        entry_price_sim = limit_price # Filled at limit
+                        # Advance the slices to start FROM the fill index
+                        bid_slice = bid_slice[fill_idx:]
+                        ask_slice = ask_slice[fill_idx:]
+                        ts_slice_trade = ts_slice[fill_idx:]
+                    else:
+                        # Market Entry at ASK
+                        entry_price_sim = ask_slice[0]
+                        ts_slice_trade = ts_slice
+
                     tp_price = entry_price_sim * (1 + c['tp']/10000)
                     sl_price = entry_price_sim * (1 - c['sl']/10000)
                     
-                    tp_hits = np.where(mids >= tp_price)[0]
-                    sl_hits = np.where(mids <= sl_price)[0]
+                    # BUY exits at BID price (selling back)
+                    tp_hits = np.where(bid_slice >= tp_price)[0]
+                    sl_hits = np.where(bid_slice <= sl_price)[0]
                     
                     if len(tp_hits) > 0 and (len(sl_hits) == 0 or tp_hits[0] < sl_hits[0]):
                         # WIN
                         hit_idx = tp_hits[0]
                         c['result'] = 'WIN'
                         c['gross_pnl_bps'] = c['tp']
-                        c['exit_spread_bps'] = 0 # Limit Exit
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[hit_idx])
+                        c['exit_spread_bps'] = 0
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[hit_idx])
                     elif len(sl_hits) > 0:
                         # LOSS
                         hit_idx = sl_hits[0]
                         c['result'] = 'LOSS'
                         c['gross_pnl_bps'] = -c['sl']
-                        c['exit_spread_bps'] = spread_slice[hit_idx]
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[hit_idx])
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[hit_idx])
                     else:
                         # TIMEOUT
                         c['result'] = 'TIMEOUT'
-                        final_ret = (mids[-1] - entry_price_sim) / entry_price_sim * 10000
+                        final_ret = (bid_slice[-1] - entry_price_sim) / entry_price_sim * 10000
                         c['gross_pnl_bps'] = final_ret
-                        c['exit_spread_bps'] = spread_slice[-1]
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[-1])
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[-1])
                         
                 elif c['type'] == 'SELL':
+                    limit_bps = c.get('entry_limit_bps', None)
+                    if limit_bps is not None:
+                        # Passive limit: fill when ASK >= limit_price
+                        limit_price = c['price'] * (1 - limit_bps/10000)
+                        fill_hits = np.where(ask_slice >= limit_price)[0]
+                        if len(fill_hits) == 0:
+                            continue
+                        fill_idx = fill_hits[0]
+                        entry_price_sim = limit_price
+                        bid_slice = bid_slice[fill_idx:]
+                        ask_slice = ask_slice[fill_idx:]
+                        ts_slice_trade = ts_slice[fill_idx:]
+                    else:
+                        entry_price_sim = bid_slice[0]
+                        ts_slice_trade = ts_slice
+
                     tp_val = abs(c['tp'])
                     sl_val = abs(c['sl'])
                     tp_price = entry_price_sim * (1 - tp_val/10000)
                     sl_price = entry_price_sim * (1 + sl_val/10000)
                     
-                    tp_hits = np.where(mids <= tp_price)[0]
-                    sl_hits = np.where(mids >= sl_price)[0]
+                    # SELL exits at ASK price
+                    tp_hits = np.where(ask_slice <= tp_price)[0]
+                    sl_hits = np.where(ask_slice >= sl_price)[0]
                     
                     if len(tp_hits) > 0 and (len(sl_hits) == 0 or tp_hits[0] < sl_hits[0]):
                         # WIN
@@ -210,21 +256,19 @@ def precompute_trade_outcomes(candidates):
                         c['result'] = 'WIN'
                         c['gross_pnl_bps'] = tp_val
                         c['exit_spread_bps'] = 0
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[hit_idx])
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[hit_idx])
                     elif len(sl_hits) > 0:
                         # LOSS
                         hit_idx = sl_hits[0]
                         c['result'] = 'LOSS'
                         c['gross_pnl_bps'] = -sl_val
-                        c['exit_spread_bps'] = spread_slice[hit_idx]
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[hit_idx])
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[hit_idx])
                     else:
                         # TIMEOUT
                         c['result'] = 'TIMEOUT'
-                        ret = (entry_price_sim - mids[-1]) / entry_price_sim * 10000
+                        ret = (entry_price_sim - ask_slice[-1]) / entry_price_sim * 10000
                         c['gross_pnl_bps'] = ret
-                        c['exit_spread_bps'] = spread_slice[-1]
-                        c['sim_exit_time'] = pd.to_datetime(ts_slice[-1])
+                        c['sim_exit_time'] = pd.to_datetime(ts_slice_trade[-1])
 
         except Exception as e:
             print(f"Error processing {pair} {yyyymm}: {e}")
@@ -347,7 +391,7 @@ def reconstruct_equity(trades, perturbed=False, lot_size=None, target_risk_usd=N
             # Determine Size (Dynamic vs Fixed)
             trade_sl_bps = abs(ev['trade']['sl'])
             trade_price = ev['trade']['price']
-            pair = ev['trade']['pair']
+            pair = ev['trade']['pair'].upper()
             contract = cfg.SYMBOLS[pair]['contract_size']
             
             if target_risk_usd is not None:
@@ -424,19 +468,16 @@ def reconstruct_equity(trades, perturbed=False, lot_size=None, target_risk_usd=N
                 if perturbed:
                     slip = np.random.normal(0, slippage_std_bps)
                 
-                # Costs
-                cost = comm_bps
-                if trade['result'] in ['LOSS', 'TIMEOUT']: # Market Exits
-                    cost += trade['exit_spread_bps']
+                costs = comm_bps
                 
-                net_bps = gross - cost - slip
+                net_bps = gross - costs - slip
                 
                 # --- CURRENCY CONVERSION ---
                 # Value of 1 lot in Quote Currency
                 # For 1 lot (100,000 units), 1 bp (0.0001) = 10 units of Quote Currency.
                 # Exception: JPY pairs, 1 bp (0.01) = 1000 JPY.
                 
-                pair = trade['pair']
+                pair = trade['pair'].upper()
                 contract_size = cfg.SYMBOLS[pair]['contract_size']
                 
                 # Raw Value in Quote Currency
@@ -484,75 +525,69 @@ def reconstruct_equity(trades, perturbed=False, lot_size=None, target_risk_usd=N
         'first_target_hit_dt': first_target_hit_dt
     }
 
-def run_monte_carlo():
-    print("=== FTMO Monte Carlo Robustness Test ===")
+def run_monte_carlo_simulation(candidates, n_sims=1000):
+    """
+    Run Monte Carlo simulation on a set of PRECOMPUTED candidates.
+    Returns a dictionary of robust statistics.
+    """
+    print(f"Running {n_sims} Monte Carlo Iterations (Perturbed)...")
     
-    # 1. Load Signals
-    signal_path = os.path.join(os.path.dirname(__file__), 'signals_2025.parquet')
-    df_signals = pl.read_parquet(signal_path)
-    
-    # 2. Prepare Candidates (Lightweight)
-    candidates = []
-    print(f"Preparing Candidates (Excluding: {t_cfg.EXCLUDED_PAIRS})...")
-    for row in df_signals.iter_rows(named=True):
-        if row['pair'] in t_cfg.EXCLUDED_PAIRS:
-            continue
-            
-        side = row['side']
-        if side == 'BUY':
-            tp = t_cfg.BUY_TP_BPS
-            sl = t_cfg.BUY_SL_BPS
-        else:
-            tp = t_cfg.SELL_TP_BPS
-            sl = t_cfg.SELL_SL_BPS
-
-        candidates.append({
-            'time': row['timestamp'],
-            'pair': row['pair'],
-            'type': side,
-            'price': row['close'],
-            'tp': tp,
-            'sl': sl,
-            'yyyymm': row['timestamp'].strftime('%Y%m')
-        })
-        
-    candidates = precompute_trade_outcomes(candidates)
-    print(f"Precomputed {len(candidates)} valid trade outcomes.")
-    
-    # 3. Run Iterations
-    N = 1000
     results = []
-    print(f"Running {N} Monte Carlo Iterations (Perturbed)...")
     
     # Run 0 is Control (Unperturbed)
     r0 = reconstruct_equity(candidates, perturbed=False, lot_size=t_cfg.LOT_SIZE)
     results.append(r0)
-    print(f"Control Run: Bal=${r0['final_balance']:.2f}, MaxDaily=${r0['max_daily_loss']:.2f}, PeakValleyDD=${r0['max_peak_valley_dd']:.2f}")
     
-    for i in range(N):
-        r = reconstruct_equity(candidates, perturbed=True, lot_size=t_cfg.LOT_SIZE)
-        results.append(r)
+    # Perturbed Runs (Parallelized)
+    # Use all available cores (n_jobs=-1)
+    print(f"Distributing {n_sims} simulations across all cores...")
+    parallel_results = Parallel(n_jobs=-1)(
+        delayed(reconstruct_equity)(candidates, perturbed=True, lot_size=t_cfg.LOT_SIZE) 
+        for _ in range(n_sims)
+    )
+    results.extend(parallel_results)
         
-    # 4. Reporting
-    print("\n=== Robustness Report ===")
+    # Aggegrate Stats
     balances = [r['final_balance'] for r in results]
     daily_losses = [r['max_daily_loss'] for r in results]
     total_losses = [r['max_total_loss'] for r in results]
     peak_valley_dds = [r['max_peak_valley_dd'] for r in results]
     
-    print(f"Pass Rate: {sum([not r['failed'] for r in results])}/{len(results)}")
-    print(f"Avg Final Balance: ${np.mean(balances):.2f} (Min: ${min(balances):.2f})")
-    print(f"Avg Max Daily Loss: ${np.mean(daily_losses):.2f} (Limit: $500)")
-    print(f"Worst Max Daily Loss: ${max(daily_losses):.2f}")
-    print(f"Avg Max Total Loss: ${np.mean(total_losses):.2f} (Limit: $1000 - Fixed)")
-    print(f"Avg Max Peak-Valley DD: ${np.mean(peak_valley_dds):.2f} (Trailing)")
-    print(f"Worst Peak-Valley DD: ${max(peak_valley_dds):.2f}")
-    print(f"Max Exposure: {max([r['max_exposure_lots'] for r in results]):.2f} Lots")
-    print(f"Avg Risk per Trade: {np.mean([r['avg_risk_pct'] for r in results]):.3f}%")
+    # Time to Pass
+    pass_times = []
+    # Heuristic start date from first trade or 2025-01-01
+    start_date = candidates[0]['time'].date() if candidates else datetime(2025, 1, 1).date()
     
-    # Close Loop
-    # Save control result to file
-    pd.DataFrame([r0]).to_csv('ftmo_control_result.csv')
+    for r in results:
+        if r['first_target_hit_dt']:
+            days = (r['first_target_hit_dt'].date() - start_date).days
+            pass_times.append(days)
+    
+    stats = {
+        'pass_rate': sum([not r['failed'] for r in results]) / len(results),
+        'avg_final_balance': np.mean(balances),
+        'min_final_balance': min(balances),
+        'avg_max_daily_loss': np.mean(daily_losses),
+        'worst_max_daily_loss': max(daily_losses),
+        'avg_max_total_loss': np.mean(total_losses),
+        'avg_max_peak_valley_dd': np.mean(peak_valley_dds),
+        'worst_peak_valley_dd': max(peak_valley_dds),
+        'max_exposure_lots': max([r['max_exposure_lots'] for r in results]),
+        'avg_risk_per_trade': np.mean([r['avg_risk_pct'] for r in results]),
+        'avg_time_to_pass': np.mean(pass_times) if pass_times else None,
+        'fastest_time_to_pass': min(pass_times) if pass_times else None,
+        'slowest_time_to_pass': max(pass_times) if pass_times else None,
+        'n_sims': len(results),
+        'lot_size': t_cfg.LOT_SIZE,
+        # Raw Distributions for Plotting
+        'dist_balances': balances,
+        'dist_daily_losses': daily_losses,
+        'dist_total_losses': total_losses,
+        'dist_peak_valley_dds': peak_valley_dds,
+        'dist_pass_times': pass_times
+    }
+    
+    return stats
 
-if __name__ == "__main__":
-    run_monte_carlo()
+# Legacy run_monte_carlo() function removed.
+# Use MRM pipeline (make mrm) for Monte Carlo analysis.
