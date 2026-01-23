@@ -24,25 +24,30 @@ Titan utilizes dual-stream OHLC data (Bid-OHLC and Ask-OHLC) to ensure that spre
     - The simulation engine uses raw tick-by-tick Bid and Ask streams.
     - **Limit Orders** are fills only when the price crosses the spread (e.g., a Buy Limit fills only when the **Bid** touches the limit price), providing a ultra-conservative estimate of fill probability.
 
-### 0.4 Market Context: Median Spreads & Percentiles
-The following table provides the distribution of spreads observed in the 2025 tick data. We use the **Median** rather than the Mean to protect against outlier weighting during simulation.
+### 0.4 Market Context: Comparative Spread Analysis
+The following table provides the distribution of spreads observed in the 2025 tick data compared to Typical ECN (Raw) and FTMO Challenge benchmarks. 
 
-| Pair | Median Spread (BPS) | 5th Pct | 95th Pct |
-|---|---|---|---|
-| EURUSD | 0.25 | 0.08 | 0.33 |
-| USDJPY | 0.37 | 0.18 | 0.93 |
-| EURJPY | 0.48 | 0.24 | 0.73 |
-| GBPUSD | 0.66 | 0.49 | 0.99 |
-| EURCHF | 0.84 | 0.56 | 1.30 |
-| USDCHF | 0.94 | 0.63 | 1.26 |
-| USDCAD | 1.06 | 0.77 | 2.02 |
-| EURGBP | 1.24 | 0.80 | 2.37 |
-| AUDUSD | 1.37 | 1.09 | 1.79 |
-| NZDUSD | 1.72 | 1.17 | 2.24 |
-| GBPCAD | 2.01 | 1.53 | 2.55 |
-| AUDNZD | 2.08 | 1.71 | 3.18 |
-| NZDCAD | 2.69 | 2.32 | 3.63 |
-| AUDCAD | 3.14 | 2.31 | 4.64 |
+Titan utilizes **Median** spreads for simulation to ensure robustness against news-driven outliers. Note that Titan's tick-based medians are intentionally conservative compared to best-case ECN quotes.
+
+| Pair | Titan Median | Titan 95th Pct | Industry ECN (Avg) | FTMO Benchmark |
+|---|---|---|---|---|
+| EURUSD | 0.25 | 0.33 | 0.10 | 0.20 |
+| USDJPY | 0.37 | 0.93 | 0.20 | 0.40 |
+| EURJPY | 0.48 | 0.73 | 0.40 | 0.60 |
+| GBPUSD | 0.66 | 0.99 | 0.30 | 0.60 |
+| EURCHF | 0.84 | 1.30 | 0.80 | 1.00 |
+| USDCHF | 0.94 | 1.26 | 0.70 | 0.80 |
+| USDCAD | 1.06 | 2.02 | 0.50 | 0.70 |
+| EURGBP | 1.24 | 2.37 | 0.60 | 0.80 |
+| AUDUSD | 1.37 | 1.79 | 0.40 | 0.60 |
+| NZDUSD | 1.72 | 2.24 | 0.50 | 0.70 |
+| GBPCAD | 2.01 | 2.55 | 1.50 | 2.00 |
+| AUDNZD | 2.08 | 3.18 | 1.50 | 2.00 |
+| NZDCAD | 2.69 | 3.63 | 1.50 | 2.20 |
+| AUDCAD | 3.14 | 4.64 | 1.50 | 2.00 |
+
+> [!NOTE]
+> All values are in Basis Points (BPS). 1 BPS = 0.01% of price.
 
 ## 1. Raw Model Performance
 **Goal**: Measure pure predictive power independent of execution friction. These metrics are calculated using the **Out-of-Sample (OOS) Validation Set** and pre-computed **Triple Barrier Labels**.
