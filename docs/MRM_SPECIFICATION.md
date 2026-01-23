@@ -1,0 +1,55 @@
+# Titan MRM Report Specification
+
+This document defines the structure, data sources, and analytical methodology of the Titan Model Risk Management (MRM) report. The MRM audit is the final gateway for any model before it is promoted to the production serving layer.
+
+---
+
+## 0. Strategy & Data Lineage
+**Goal**: Contextualize the audit environment.
+
+- **Data Scope**: Defines the "Time Domain" for training (In-Sample) and validation (Out-of-Sample/OOS). It ensures that the audit is strictly testing data the model has never seen.
+- **Execution Protocol**: Definitive rules for the simulation.
+    - **Limit Entry**: Assumes the bot places a limit order at the mid-price. 
+    - **Passive Exits**: TP and SL are treated as limit orders where price must *touch* the target to trigger.
+    - **Time Barrier**: A hard "Exit at Market" rule (typically 2-4 hours) to prevent "zombie" trades.
+
+## 1. Raw Model Performance
+**Goal**: Measure pure predictive power independent of execution.
+
+- **Predictive Precision (AUC)**: Measures how well the model discriminates between "TP" and "SL" outcomes. An AUC of 0.50 is random; 0.60+ is considered strong in high-frequency FX.
+- **Signal Probability Calibration**: Compares the model's reported confidence (e.g., "70% probability") against realized win rates. Perfect calibration means a 70% signal wins 70% of the time.
+- **Signal Density (Recall)**: Measures how many trading opportunities are available at each confidence threshold after applying cooldown filters (preventing multiple entries on the same price move).
+
+## 2. Definitive Trading Performance (Tick Simulation)
+**Goal**: Simulate reality using 1-millisecond resolution tick data.
+
+- **Performance Summary**: The core "pillage" table.
+    - **Fill Rate**: The percentage of signals successfully executed as limit orders.
+    - **Net PnL**: Total basis points earned after 0.5 BPS transaction cost per trade.
+- **Monthly Breakdown**: Checks for "Regime Drift." A robust model should be profitable across various market cycles (Trending, Ranging, High/Low Vol).
+- **Equity & Drawdown**: 
+    - **Max Drawdown (MDD)**: The largest peak-to-trough decline.
+    - **Max Daily Drawdown**: Measures "Sequence Risk" and compliance with firm-wide risk limits (e.g., FTMO's $500 limit).
+- **Risk Metrics (Sharpe/Sortino)**: 
+    - **Sharpe Ratio**: Risk-adjusted return using daily volatility.
+    - **Sortino Ratio**: Same as Sharpe, but only penalizes *downside* volatility (ideal for strategies with large right-tail wins).
+
+## 3. Asset & Behavioral Analytics
+**Goal**: Identify pair-level edge and execution patterns.
+
+- **Pair-Level Performance**: Identifies "Toxic Pairs" or pairs with insufficient liquidity for the micro-scalp target.
+- **Trade Execution Behavior**:
+    - **Avg Duration**: Contrasts the time taken for wins vs. losses. Micro-scalps should hit TP quickly.
+    - **Micro-Expectancy**: The average "R" (Reward-to-Risk) per trade.
+- **Execution & Fill Analysis**: **(New)** Analyzes the relationship between signal confidence and limit-order fill probability per pair.
+
+## 4. Technical Context & Drift
+**Goal**: Operational verification and model health.
+
+- **Key Drivers**: Feature Importance (LightGBM Gain). Shows which signals (e.g., `hour_of_day`) are actually driving the PnL.
+- **API Parity Verification**: Compares the Python "offline" prediction against a simulated FastAPI "online" request. This ensures that the serving code isn't introducing bugs or numerical drift.
+- **Model Metadata**: Records the exact hyperparameters (LogLoss, Leaves, Depth) and training configuration for full reproducibility.
+
+---
+**Data Source**: High-Resolution Tick Data (Parquet) & Servicing Logic (`src/api`).
+**Audit Engine**: `src/forge/mrm.py`.
