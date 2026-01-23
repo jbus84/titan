@@ -13,6 +13,17 @@ This document defines the structure, data sources, and analytical methodology of
     - **Passive Exits**: TP and SL are treated as limit orders where price must *touch* the target to trigger.
     - **Time Barrier**: A hard "Exit at Market" rule (typically 2-4 hours) to prevent "zombie" trades.
 
+### 0.3 Data Integrity: Bid/Ask & OHLC
+Titan utilizes dual-stream OHLC data (Bid-OHLC and Ask-OHLC) to ensure that spread friction is accounted for at every step of the development cycle.
+
+- **Aggressive Training Labels**: 
+    - **BUY** signals are trained assuming entry at the **Ask Close** and exiting at the **Bid High/Low**.
+    - **SELL** signals are trained assuming entry at the **Bid Close** and exiting at the **Ask Low/High**.
+    - This creates an inherent "Negative Edge" that the model must overcome to find true alpha.
+- **Realistic Tick Simulation**:
+    - The simulation engine uses raw tick-by-tick Bid and Ask streams.
+    - **Limit Orders** are fills only when the price crosses the spread (e.g., a Buy Limit fills only when the **Bid** touches the limit price), providing a ultra-conservative estimate of fill probability.
+
 ## 1. Raw Model Performance
 **Goal**: Measure pure predictive power independent of execution friction. These metrics are calculated using the **Out-of-Sample (OOS) Validation Set** and pre-computed **Triple Barrier Labels**.
 
