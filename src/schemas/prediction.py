@@ -20,7 +20,7 @@ class TitanFeatures(BaseModel):
     atr_14: float = Field(..., description="ATR 14-period")
 
     class Config:
-        extra = "ignore" # Allow extra fields but ignore them
+        extra = "allow" # Allow extra fields for Wave 2 and Lags
 
 class OHLCBar(BaseModel):
     timestamp: datetime

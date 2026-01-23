@@ -238,7 +238,7 @@ High-impact news events (CPI, NFP, FOMC) excluded from trading.
 ### 4.3 API Parity Verification
 Verification of model serving via FastAPI logic. (Simulated `req -> predict -> resp`).
 *   **Samples Tested**: {api_parity.get('samples', 0)}
-*   **Pass Rate**: {api_parity.get('pass_rate', 0):.1%} (Exact Match confirmed)
+*   **Pass Rate**: {api_parity.get('pass_rate', 0):.1%}
 *   **Max Probability Error**: {api_parity.get('max_error', 1.0):.8f}
 
 ### 4.4 Model Metadata
@@ -823,7 +823,6 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
                     max_error = err
                     
                 if err < 1e-4: # Tolerance
-                    passed_count += 1
                     passed_count += 1
                     
             except Exception as e:
