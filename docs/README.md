@@ -1,22 +1,15 @@
-# Titan V2 Documentation
+# Titan Documentation Hub
 
-Welcome to the Titan Documentation Hub. The documentation is organized as follows:
+This directory contains the definitive documentation for the high-performing **Titan Micro-Scalping** strategy (+8,433 BPS, 4.45 Sharpe).
 
-## 📐 Core Documentation (`docs/core/`)
-The Definitive Reference for the Titan Strategy.
-*   **[01_TECHNICAL_SPEC.md](core/01_TECHNICAL_SPEC.md)**: Logic, Features, Architecture (The "Brain").
-*   **[02_IMPLEMENTATION_LOG.md](core/02_IMPLEMENTATION_LOG.md)**: Development History and status (The "Journey").
+## 🚀 Strategy & Execution
+*   **[STRATEGY_MICRO_SCALPING.md](STRATEGY_MICRO_SCALPING.md)**: The core logic of the 5 BPS Triple Barrier strategy. Includes execution rules, risk management, and limit order protocols.
 
-## ⚙️ Operations (`docs/ops/`)
-Manuals for running and maintaining the system.
-*   **[01_DEPLOYMENT_MANUAL.md](ops/01_DEPLOYMENT_MANUAL.md)**: How to run Titan API/Trader with Docker.
-*   **[02_RECREATION_GUIDE.md](ops/02_RECREATION_GUIDE.md)**: How to rebuild the strategy from scratch.
+## 📊 Feature Intelligence
+*   **[FEATURE_DICTIONARY.md](FEATURE_DICTIONARY.md)**: Detailed breakdown of all 66 predictive signals, including session temporal flags, volatility shape metrics, and efficiency ratios.
 
-## 🔍 Audit & Reports (`docs/audit/`)
-Historical verification artifacts provided by the Red Team.
-*   **[FTMO_ASSESSMENT.md](audit/FTMO_ASSESSMENT.md)**: Initial feasibility study.
-*   **[STRATEGY_REPORT.md](audit/STRATEGY_REPORT.md)**: Detailed backtest metrics.
-*   **[OPTIMIZATION_RESULTS.md](audit/OPTIMIZATION_RESULTS.md)**: Hyperparameter tuning logs.
+## 🔍 Validation & Audits
+*   **Final MRM Report**: [MRM_20260123_181115_0d50aae5.md](../models/reports/MRM_20260123_181115_0d50aae5.md) - The record-breaking +8,433 BPS audit result.
 
-## 📚 Reference (`docs/ref/`)
-*   **[FTMO_TERMS.txt](ref/FTMO_TERMS.txt)**: Text dump of FTMO Trading Rules.
+## 📚 Reference
+*   **[ref/FTMO_TERMS.txt](ref/FTMO_TERMS.txt)**: Raw text of the FTMO Challenge rules and conditions.

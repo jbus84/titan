@@ -7,7 +7,7 @@ Captures time-dependent liquidity and volatility regimes.
 
 | Feature | Description |
 | :--- | :--- |
-| `hour_of_day` | **#1 Most Important**. Captures session-specific volatility (Tokyo, London, NY) and liquidity depth. |
+| `hour_of_day` | **#2 Most Important**. Captures session-specific volatility (Tokyo, London, NY) and liquidity depth. |
 | `day_of_week` | Captures weekly patterns (e.g., Monday range setting, Friday profit taking). |
 
 ## 2. Volatility & Range Structure
@@ -16,14 +16,14 @@ Measures the magnitude and "shape" of price action.
 | Feature | Description |
 | :--- | :--- |
 | `rv_15m` | Realized Volatility: (High - Low) / Close * 10,000. Measure of current bar intensity. |
-| `vol_1h` / `4h` / `24h` | Rolling standard deviation of returns over various time horizons. |
+| `vol_24h` | **#6 Most Important**. Rolling standard deviation of returns over 24 hours. |
 | `vol_acceleration` | Ratio of 15m volatility to 1h volatility. Highlights sudden relative spikes. |
 | `vol_term_structure` | Ratio of 15m volatility to 4h volatility. Measures regime shift intensity. |
 | `vol_slope_1h` | The rate of change in volatility over the last hour. |
-| `atr_14` | Average True Range. Standard measure of price excursion. |
+| `atr_14` | **#4 Most Important**. Average True Range. Standard measure of price excursion. |
 | `range_1h` | The total pip-range covered in the last hour. |
-| `range_compression_ratio` | Current range relative to the 48-hour median. Detects "calm before the storm" breakouts. |
-| `bars_since_spike` | Time elapsed since the last 2.5x volatility spike. Measures "cooldown" or "aftershock" potential. |
+| `range_compression_ratio` | **#10 Most Important**. Current range relative to the 48-hour median. |
+| `bars_since_spike` | **#7 Most Important**. Time elapsed since the last 2.5x volatility spike. |
 
 ## 3. Directional Momentum & Returns
 Captures the velocity and consistency of price movement.
@@ -35,7 +35,7 @@ Captures the velocity and consistency of price movement.
 | `roc_1h` / `4h` | Rate of Change over 1h and 4h horizons. |
 | `roc_1h_norm` | Rate of Change (1h) normalized by volatility. |
 | `cum_log_ret_reset` | Cumulative log returns that "reset" when direction flips. Measures trend persistence. |
-| `dir_cum_sum_reset` | Same as above but using directional signs (1/-1). Measures directional frequency. |
+| `dir_cum_sum_reset` | **#1 Most Important**. Directional frequency metric (Resetting trend persistence). |
 | `persistence_8` / `16` | Directional consistency score. Signs summed over 8/16 bars. |
 
 ## 4. Efficiency & Trend Quality
@@ -78,8 +78,8 @@ The most advanced "no-leakage" execution features.
 
 | Feature | Description |
 | :--- | :--- |
-| `avg_dur_5bps` | Rolling average time (in bars) it took previously for price to move 5 bps. |
-| `avg_dur_3bps` | Same as above for 3 bps excursions. |
+| `avg_dur_5bps` | **#5 Most Important**. Rolling average time (in bars) it took previously for price to move 5 bps. |
+| `avg_dur_3bps` | **#8 Most Important**. Same as above for 3 bps excursions. |
 
 ## 9. Lagged Memory (30 Features)
 To give the model a sense of "acceleration" and "memory", we provide 10 historical lags (shift 1 to 10) for the most critical signals:
