@@ -24,6 +24,26 @@ Titan utilizes dual-stream OHLC data (Bid-OHLC and Ask-OHLC) to ensure that spre
     - The simulation engine uses raw tick-by-tick Bid and Ask streams.
     - **Limit Orders** are fills only when the price crosses the spread (e.g., a Buy Limit fills only when the **Bid** touches the limit price), providing a ultra-conservative estimate of fill probability.
 
+### 0.4 Market Context: Mean Spreads
+The following table provides the mean spreads observed in the 2025 tick data, which serve as the baseline friction for all MRM simulations.
+
+| Pair | Mean Spread (BPS) | 
+|---|---|
+| EURUSD | 0.24 |
+| USDJPY | 0.48 |
+| EURJPY | 0.51 |
+| GBPUSD | 0.73 |
+| EURCHF | 0.93 |
+| USDCHF | 0.99 |
+| USDCAD | 1.18 |
+| AUDUSD | 1.40 |
+| EURGBP | 1.49 |
+| NZDUSD | 1.73 |
+| GBPCAD | 2.05 |
+| AUDNZD | 2.41 |
+| NZDCAD | 2.97 |
+| AUDCAD | 3.29 |
+
 ## 1. Raw Model Performance
 **Goal**: Measure pure predictive power independent of execution friction. These metrics are calculated using the **Out-of-Sample (OOS) Validation Set** and pre-computed **Triple Barrier Labels**.
 
