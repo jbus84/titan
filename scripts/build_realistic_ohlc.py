@@ -242,7 +242,56 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
         (pl.col("log_ret").sign().rolling_mean(window_size=16)).alias("persistence_16")
     ])
 
-    # 13. Lagged Momentum & Volatility Features (10 Lags)
+    # 13. WAVE 2 ADVANCED FEATURES
+    # A. Volatility Slope (1h)
+    df = df.with_columns([
+        ((pl.col("rv_15m") - pl.col("rv_15m").shift(4)) / (pl.col("rv_15m").shift(4) + 1e-6)).alias("vol_slope_1h")
+    ])
+
+    # B. Range Compression (Current Range vs Median Range)
+    df = df.with_columns([
+        (pl.col("range_1h") / (pl.col("range_1h").rolling_median(window_size=48).fill_null(strategy="forward") + 1e-9)).alias("range_compression_ratio")
+    ])
+
+    # C. Efficiency Ratio (30m)
+    df = df.with_columns([
+        (pl.col("log_ret").abs().rolling_sum(window_size=2)).alias("_sum_abs_ret_30m"),
+        (pl.col("mid_close").diff(n=2).abs()).alias("_net_change_30m")
+    ])
+    df = df.with_columns([
+        (pl.col("_net_change_30m") / (pl.col("_sum_abs_ret_30m") * 10000 + 1e-6)).alias("efficiency_ratio_30m")
+    ])
+
+    # D. Event Recency (Bars Since High/Low 2h)
+    # Using 8-bar window (2 hours)
+    df = df.with_columns([
+        (pl.col("high").rolling_map(lambda s: len(s) - 1 - np.argmax(s), window_size=8)).alias("bars_since_high_2h"),
+        (pl.col("low").rolling_map(lambda s: len(s) - 1 - np.argmin(s), window_size=8)).alias("bars_since_low_2h")
+    ])
+
+    # E. Up/Down Pressure (Tick Count Ratio)
+    df = df.with_columns([
+        (pl.when(pl.col("log_ret") > 0).then(pl.col("tick_count")).otherwise(0.0)).alias("_up_ticks"),
+        (pl.when(pl.col("log_ret") < 0).then(pl.col("tick_count")).otherwise(0.0)).alias("_down_ticks")
+    ])
+    df = df.with_columns([
+        (pl.col("_up_ticks").rolling_sum(4) / (pl.col("_down_ticks").rolling_sum(4) + 1.0)).alias("up_down_tick_ratio")
+    ])
+
+    # F. Time Since Vol Spike
+    # Spike = current rv_15m > 2.5x mean
+    df = df.with_columns([
+        (pl.col("rv_15m") > (pl.col("rv_15m").rolling_mean(96) * 2.5)).cast(pl.Int32).alias("_is_spike")
+    ])
+    # Accumulate bars since last spike
+    df = df.with_columns([
+        (pl.col("_is_spike").cum_sum().alias("_spike_group"))
+    ])
+    df = df.with_columns([
+        (pl.lit(1).over("_spike_group").cum_sum()).alias("bars_since_spike")
+    ])
+
+    # 14. Lagged Momentum & Volatility Features (10 Lags)
     # capturing acceleration/deceleration and regime shifts
     for i in range(1, 11):
         df = df.with_columns([
@@ -287,7 +336,7 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     # Clean up intermediate columns
     df = df.drop(["avg_gain", "avg_loss", "sma_50", "sma_200", "_sign", "_sign_group", "_dur_5bps", "_dur_3bps",
                   "_sum_abs_ret_2h", "_net_change_2h", "_upper_wick", "_lower_wick", "_range", "_tp", "_vwap_proxy",
-                  "_gain_7", "_loss_7"])
+                  "_gain_7", "_loss_7", "_sum_abs_ret_30m", "_net_change_30m", "_up_ticks", "_down_ticks", "_is_spike", "_spike_group"])
     
     return df
 

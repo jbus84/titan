@@ -39,7 +39,11 @@ class TitanTrainer:
             'efficiency_ratio_2h', 'wick_skew',
             'close_pos_15m', 'log_ret_norm', 'roc_1h_norm',
             'day_of_week', 'hour_of_day', 'rsi_7',
-            'vwap_dist_norm', 'persistence_8', 'persistence_16'
+            'vwap_dist_norm', 'persistence_8', 'persistence_16',
+            # Phase 35: Wave 2 Features
+            'vol_slope_1h', 'range_compression_ratio', 'efficiency_ratio_30m',
+            'bars_since_high_2h', 'bars_since_low_2h', 'up_down_tick_ratio',
+            'bars_since_spike'
         ]
         # Add 10 lags for key features
         for i in range(1, 11):
