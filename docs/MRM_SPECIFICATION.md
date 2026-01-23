@@ -18,7 +18,7 @@ A critical feature of the Titan MRM is the deliberate mismatch between how the m
 
 | Feature | Training (Labeling) | Production (Serving) | Purpose of Divergence |
 | :--- | :--- | :--- | :--- |
-| **Entry Method** | **Aggressive Market** (Ask Close) | **Passive Limit** (Mid Price) | Forces model to find alpha strong enough to "pay the spread" during training. |
+| **Entry Method** | **Aggressive Market** (BUY: Ask / SELL: Bid) | **Passive Limit** (Mid Price) | Forces model to find alpha strong enough to "pay the spread" during training. |
 | **Target (TP)** | **5.0 BPS** | **5.0 BPS** | Surgical micro-scalp target. |
 | **Stop Loss (SL)** | **5.0 BPS** (Symmetric) | **100.0 BPS** (Defensive) | The 20x "Volatility Buffer" ensures that live trades have significantly more room to resolve than the training labels. |
 | **Time Horizon** | **120 Minutes** (8 Bars) | **120 Minutes** | Syncs path-dependency between training and execution. |
