@@ -24,25 +24,25 @@ Titan utilizes dual-stream OHLC data (Bid-OHLC and Ask-OHLC) to ensure that spre
     - The simulation engine uses raw tick-by-tick Bid and Ask streams.
     - **Limit Orders** are fills only when the price crosses the spread (e.g., a Buy Limit fills only when the **Bid** touches the limit price), providing a ultra-conservative estimate of fill probability.
 
-### 0.4 Market Context: Mean Spreads
-The following table provides the mean spreads observed in the 2025 tick data, which serve as the baseline friction for all MRM simulations.
+### 0.4 Market Context: Median Spreads & Percentiles
+The following table provides the distribution of spreads observed in the 2025 tick data. We use the **Median** rather than the Mean to protect against outlier weighting during simulation.
 
-| Pair | Mean Spread (BPS) | 
-|---|---|
-| EURUSD | 0.24 |
-| USDJPY | 0.48 |
-| EURJPY | 0.51 |
-| GBPUSD | 0.73 |
-| EURCHF | 0.93 |
-| USDCHF | 0.99 |
-| USDCAD | 1.18 |
-| AUDUSD | 1.40 |
-| EURGBP | 1.49 |
-| NZDUSD | 1.73 |
-| GBPCAD | 2.05 |
-| AUDNZD | 2.41 |
-| NZDCAD | 2.97 |
-| AUDCAD | 3.29 |
+| Pair | Median Spread (BPS) | 5th Pct | 95th Pct |
+|---|---|---|---|
+| EURUSD | 0.25 | 0.08 | 0.33 |
+| USDJPY | 0.37 | 0.18 | 0.93 |
+| EURJPY | 0.48 | 0.24 | 0.73 |
+| GBPUSD | 0.66 | 0.49 | 0.99 |
+| EURCHF | 0.84 | 0.56 | 1.30 |
+| USDCHF | 0.94 | 0.63 | 1.26 |
+| USDCAD | 1.06 | 0.77 | 2.02 |
+| EURGBP | 1.24 | 0.80 | 2.37 |
+| AUDUSD | 1.37 | 1.09 | 1.79 |
+| NZDUSD | 1.72 | 1.17 | 2.24 |
+| GBPCAD | 2.01 | 1.53 | 2.55 |
+| AUDNZD | 2.08 | 1.71 | 3.18 |
+| NZDCAD | 2.69 | 2.32 | 3.63 |
+| AUDCAD | 3.14 | 2.31 | 4.64 |
 
 ## 1. Raw Model Performance
 **Goal**: Measure pure predictive power independent of execution friction. These metrics are calculated using the **Out-of-Sample (OOS) Validation Set** and pre-computed **Triple Barrier Labels**.
@@ -56,7 +56,8 @@ The following table provides the mean spreads observed in the 2025 tick data, wh
 
 - **Performance Summary**: The core "pillage" table.
     - **Fill Rate**: The percentage of signals successfully executed as limit orders.
-    - **Net PnL**: Total basis points earned after 0.5 BPS transaction cost per trade.
+    - **Transaction Costs**: 0.5 BPS fixed cost per trade (Round Trip). Based on institutional flat fees of $5/lot on $100,000 contracts.
+    - **Net PnL**: Total basis points earned after deducting transaction costs.
 - **Monthly Breakdown**: Checks for "Regime Drift." A robust model should be profitable across various market cycles (Trending, Ranging, High/Low Vol).
 - **Equity & Drawdown**: 
     - **Max Drawdown (MDD)**: The largest peak-to-trough decline.
