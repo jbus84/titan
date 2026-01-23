@@ -60,14 +60,17 @@ class MRMReporter:
         print("Running Tick-Level Simulation (Definitive Performance)...")
         all_trades = []
         if val_df is not None and len(val_df) > 0:
-            buy_tick, buy_trades_dict = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY', meta=meta, other_probs=s_c_probs)
-            sell_tick, sell_trades_dict = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL', meta=meta, other_probs=b_c_probs)
+            buy_tick, buy_trades_dict, buy_fill_stats = self._build_tick_table(val_df, b_c_probs, b_p_probs, thresholds, side='BUY', meta=meta, other_probs=s_c_probs)
+            sell_tick, sell_trades_dict, sell_fill_stats = self._build_tick_table(val_df, s_c_probs, s_p_probs, thresholds, side='SELL', meta=meta, other_probs=b_c_probs)
             
             # Use 0.50 threshold trades for definitive analytics
             t_key = 0.50
             buy_trades_50 = buy_trades_dict.get(t_key, [])
             sell_trades_50 = sell_trades_dict.get(t_key, [])
             all_trades = buy_trades_50 + sell_trades_50
+            
+            # Fill Analysis
+            execution_analysis = self._build_fill_analysis(buy_fill_stats.get(0.50, {}), sell_fill_stats.get(0.50, {}))
         else:
             buy_tick = "Data Missing"
             sell_tick = "Data Missing"
@@ -87,6 +90,7 @@ class MRMReporter:
             pair_table = "No tick data available."
             risk_metrics = "No tick data available."
             behavior_analysis = "No tick data available."
+            execution_analysis = "No tick data available."
             api_parity = {"max_error": -1, "pass_rate": 0, "samples": 0}
             
         # --- MONTE CARLO ROBUSTNESS (LITE) ---
@@ -222,6 +226,9 @@ Stochastic simulation ({mc_stats['n_sims'] if mc_stats else 'N/A'} Iterations) t
 
 ### 3.2 Trade Execution Behavior
 {behavior_analysis}
+
+### 3.3 Execution & Fill Analysis
+{execution_analysis}
 
 ---
 
@@ -446,6 +453,8 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         rows.append(f"| Side | Threshold | Trades | Fill Rate | Win Rate | Net PnL |")
         rows.append("|---|---|---|---|---|---|")
         
+        fill_stats = {}
+        
         # Micro-Scalp Defaults
         tp_bps = 5.0
         sl_bps = 100.0 # Force 100 bps defensive stop for scalping unless overridden
@@ -513,6 +522,20 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             n_trades = len(final_trades)
             fill_rate = n_trades / n_signals if n_signals > 0 else 0
             
+            # Collect Fill Stats per Pair for this threshold
+            t_pair_stats = {}
+            for c in raw_signals:
+                p = c['pair']
+                if p not in t_pair_stats:
+                    t_pair_stats[p] = {'signals': 0, 'fills': 0}
+                t_pair_stats[p]['signals'] += 1
+                
+            for c in final_trades:
+                p = c['pair']
+                t_pair_stats[p]['fills'] += 1
+            
+            fill_stats[t] = t_pair_stats
+            
             print(f"    Threshold {t:.2f}: {n_signals} signals, {len(executed)} executed, {n_trades} final trades")
 
             if n_trades == 0:
@@ -530,7 +553,7 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             trades_by_threshold[t] = final_trades
             
         table_body = "\n".join(rows[2:]) # Skip headers from Rows list
-        return table_body, trades_by_threshold
+        return table_body, trades_by_threshold, fill_stats
 
     def _build_monthly_breakdown(self, trades):
         """Build monthly PnL breakdown from tick simulation trades."""
@@ -639,6 +662,27 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             wr = d['wins'] / d['count'] if d['count'] > 0 else 0
             rows.append(f"| {p} | {d['count']:,} | {wr:.1%} | {d['net']:,.0f} |")
             
+        return "\n".join(rows)
+        
+    def _build_fill_analysis(self, buy_stats, sell_stats):
+        """Build per-pair fill rate analysis table."""
+        rows = ["| Pair | Side | Signals | Fills | Fill Rate |", "|---|---|---|---|---|"]
+        
+        all_pairs = sorted(set(list(buy_stats.keys()) + list(sell_stats.keys())))
+        
+        for p in all_pairs:
+            # Buy
+            b = buy_stats.get(p, {'signals': 0, 'fills': 0})
+            if b['signals'] > 0:
+                fr = b['fills'] / b['signals']
+                rows.append(f"| {p.upper()} | BUY | {b['signals']:,} | {b['fills']:,} | {fr:.1%} |")
+            
+            # Sell
+            s = sell_stats.get(p, {'signals': 0, 'fills': 0})
+            if s['signals'] > 0:
+                fr = s['fills'] / s['signals']
+                rows.append(f"| {p.upper()} | SELL | {s['signals']:,} | {s['fills']:,} | {fr:.1%} |")
+                
         return "\n".join(rows)
 
     def _build_behavioral_analysis(self, trades):
