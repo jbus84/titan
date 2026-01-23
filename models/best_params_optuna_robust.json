@@ -1,0 +1,26 @@
+{
+  "buy": {
+    "learning_rate": 0.02763945929836593,
+    "num_leaves": 120,
+    "max_depth": 11,
+    "min_child_samples": 44,
+    "feature_fraction": 0.5434788195663001,
+    "bagging_fraction": 0.8140046034127117,
+    "bagging_freq": 7,
+    "lambda_l1": 0.020678832427098316,
+    "lambda_l2": 0.026088191336010782
+  },
+  "sell": {
+    "learning_rate": 0.025816113883785064,
+    "num_leaves": 106,
+    "max_depth": 10,
+    "min_child_samples": 25,
+    "feature_fraction": 0.5766237361205033,
+    "bagging_fraction": 0.8648688616346587,
+    "bagging_freq": 6,
+    "lambda_l1": 2.9697854238506753,
+    "lambda_l2": 0.21230800341102896
+  },
+  "method": "TimeSeriesSplit_CV3_Nested_2024_Holdout",
+  "tuned_at": "2026-01-23T18:07:03.544122"
+}

@@ -7,24 +7,53 @@ Centralized parameters for Model Training, Signal Generation, and Portfolio Simu
 # --- DIRECTORIES ---
 TICK_ROOT = '/Users/danielfisher/repositories/forex-directional-forecasting/data/tick'
 
-# --- MODEL TRAINING ---
-# Boost rounds, Learning Rate, etc.
-LGB_PARAMS = {
-    'objective': 'binary',
+# Optimized Hyperparameters from Optuna Robust Study
+LGB_PARAMS_BUY = {
+    'objective': 'multiclass',
+    'num_class': 3,
     'verbosity': -1,
-    'learning_rate': 0.05,
+    'boosting_type': 'gbdt',
     'seed': 42,
-    'num_boost_round': 500
+    'learning_rate': 0.0276,
+    'num_leaves': 120,
+    'max_depth': 11,
+    'min_child_samples': 44,
+    'feature_fraction': 0.543,
+    'bagging_fraction': 0.814,
+    'bagging_freq': 7,
+    'lambda_l1': 0.0207,
+    'lambda_l2': 0.0261,
+    'n_jobs': -1
 }
+
+LGB_PARAMS_SELL = {
+    'objective': 'multiclass',
+    'num_class': 3,
+    'verbosity': -1,
+    'boosting_type': 'gbdt',
+    'seed': 42,
+    'learning_rate': 0.0258,
+    'num_leaves': 106,
+    'max_depth': 10,
+    'min_child_samples': 25,
+    'feature_fraction': 0.577,
+    'bagging_fraction': 0.865,
+    'bagging_freq': 6,
+    'lambda_l1': 2.970,
+    'lambda_l2': 0.212,
+    'n_jobs': -1
+}
+
+LGB_PARAMS = LGB_PARAMS_BUY # Legacy fallback
 
 # --- SIGNAL GENERATION ---
 # Buy Model
 BUY_TARGET_BPS = 10.0       # Precision Alignment (Matches Execution TP)
-BUY_PROB_THRESHOLD = 0.65
+BUY_PROB_THRESHOLD = 0.72    # Survival Path Optimized (WR > 80% at 1:4 R:R)
 
 # Sell Model
 SELL_TARGET_BPS = -10.0     # Precision Alignment (Matches Execution TP)
-SELL_PROB_THRESHOLD = 0.65  # Symmetric Threshold
+SELL_PROB_THRESHOLD = 0.72  # Survival Path Optimized (WR > 80% at 1:4 R:R)
 
 # --- EXCLUSIONS ---
 # Toxic Pairs identified during optimization (Negative Expectancy)
@@ -39,7 +68,7 @@ MAX_PER_PAIR = 10000        # Unlimited Per-Pair Count
 FILL_RATE = 0.95            # simulated fill rate for Limit Orders
 EXECUTION_MODE = 'LIMIT'
 USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Start False for max PnL.
-LOT_SIZE = 0.05             # Final Optimal Lot Size for FTMO Challenge
+LOT_SIZE = 0.10             # Testing aggressive lot size (User Request)
 
 # Trade Management (Basis Points)
 # Buy
