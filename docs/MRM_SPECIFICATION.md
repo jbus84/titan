@@ -22,7 +22,7 @@ A critical feature of the Titan MRM is the deliberate mismatch between how the m
 | **Target (TP)** | **5.0 BPS** | **5.0 BPS** | Surgical micro-scalp target. |
 | **Stop Loss (SL)** | **5.0 BPS** (Symmetric) | **100.0 BPS** (Defensive) | The 20x "Volatility Buffer" ensures that live trades have significantly more room to resolve than the training labels. |
 | **Time Horizon** | **120 Minutes** (8 Bars) | **120 Minutes** | Syncs path-dependency between training and execution. |
-| **Threshold** | **0.50** (Class Parity) | **0.50** (Audit) / **0.72** (Prod) | MRM audits the "raw edge" at 0.50 to guarantee profitability before adding the 0.72 safety filter. |
+| **Threshold** | **0.50** (High Alpha) | **0.50** (Audit & Prod) | 0.50 represents a strong statistical edge in a 3-class model (where random chance is ~0.33). |
 | **Cost Modeling** | **Built-in Spread** | **Fixed Fee (0.5 BPS)** | Training overcomes raw spread; serving deducts 0.5 BPS round-trip commission. |
 
 **The "Safety Gap" Logic**:

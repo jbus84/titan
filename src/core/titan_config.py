@@ -49,11 +49,11 @@ LGB_PARAMS = LGB_PARAMS_BUY # Legacy fallback
 # --- SIGNAL GENERATION ---
 # Buy Model
 BUY_TARGET_BPS = 10.0       # Precision Alignment (Matches Execution TP)
-BUY_PROB_THRESHOLD = 0.72    # Survival Path Optimized (WR > 80% at 1:4 R:R)
+BUY_PROB_THRESHOLD = 0.50   # Unified 0.50 Audit Threshold
 
 # Sell Model
 SELL_TARGET_BPS = -10.0     # Precision Alignment (Matches Execution TP)
-SELL_PROB_THRESHOLD = 0.72  # Survival Path Optimized (WR > 80% at 1:4 R:R)
+SELL_PROB_THRESHOLD = 0.50  # Unified 0.50 Audit Threshold
 
 # --- EXCLUSIONS ---
 # Toxic Pairs identified during optimization (Negative Expectancy)
