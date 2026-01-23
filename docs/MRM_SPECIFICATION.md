@@ -13,6 +13,18 @@ This document defines the structure, data sources, and analytical methodology of
     - **Passive Exits**: TP and SL are treated as limit orders where price must *touch* the target to trigger.
     - **Time Barrier**: A hard "Exit at Market" rule (typically 2-4 hours) to prevent "zombie" trades.
 
+### 0.2 Model Lifecycle: Training to Serving
+The effectiveness of the Titan strategy relies on the strict parity between how a model is trained and how it executes.
+
+1.  **Triple Barrier Training (TBM)**: 
+    Titan models are trained using a multiclass approach (0=Loss, 1=Win, 2=Timeout). This prevents the model from only learning "direction" and forces it to recognize the **structural volatility** required to hit a target within a fixed time horizon.
+2.  **Asymmetric Friction Alignment**: 
+    Labels are generated assuming **worst-case friction**. A "BUY" label only marks a "1" if the price crosses the spread (ASK entry) and reaches the target (BID exit). This ensures that the model's reported "Probability" already accounts for the cost of business.
+3.  **Real-Time Inference (FastAPI)**: 
+    In production, the serving layer regenerates the same 66 features (Wave 2 + Lags) and applies the identical normalization scaler used in training.
+4.  **The MRM Bridge**: 
+    The MRM audit serves as the final validation. It confirms that the GBDT's mathematical confidence ($P > 0.65$) translates into realized PnL in a 1ms resolution tick environment. If the model produces a high "AUC" but fails the "Tick Simulation," it is discarded as having "Theoretical Alpha but Practical Negative Edge."
+
 ### 0.3 Data Integrity: Bid/Ask & OHLC
 Titan utilizes dual-stream OHLC data (Bid-OHLC and Ask-OHLC) to ensure that spread friction is accounted for at every step of the development cycle.
 
