@@ -48,11 +48,11 @@ LGB_PARAMS = LGB_PARAMS_BUY # Legacy fallback
 
 # --- SIGNAL GENERATION ---
 # Buy Model
-BUY_TARGET_BPS = 10.0       # Precision Alignment (Matches Execution TP)
+BUY_TARGET_BPS = 5.0        # Precision Alignment (Matches Breakthrough TP)
 BUY_PROB_THRESHOLD = 0.50   # Unified 0.50 Audit Threshold
 
 # Sell Model
-SELL_TARGET_BPS = -10.0     # Precision Alignment (Matches Execution TP)
+SELL_TARGET_BPS = -5.0      # Precision Alignment (Matches Breakthrough TP)
 SELL_PROB_THRESHOLD = 0.50  # Unified 0.50 Audit Threshold
 
 # --- EXCLUSIONS ---
@@ -72,12 +72,12 @@ LOT_SIZE = 0.10             # Testing aggressive lot size (User Request)
 
 # Trade Management (Basis Points)
 # Buy
-BUY_TP_BPS = 10.0       # Optimized to 10.0 (Matches Sell TP, Highest Pass Rate)
-BUY_SL_BPS = 40.0   # Optimized to 40.0 (Improved Pass Rate 33% -> 42%)
+BUY_TP_BPS = 5.0        # 5.0 BPS Breakthrough Optimization
+BUY_SL_BPS = 100.0      # 100.0 BPS Defensive Stop
 
 # Sell
-SELL_TP_BPS = -10.0     # Negative means price drop (profit)
-SELL_SL_BPS = 40.0      # Reverted to 40.0 (Safety First, EV still positive)
+SELL_TP_BPS = -5.0      # 5.0 BPS Breakthrough Optimization
+SELL_SL_BPS = 100.0     # 100.0 BPS Defensive Stop
 
 # Costs
 COMMISSION_BPS = 0.5    # $5 round trip per lot = 0.5 bps
