@@ -530,8 +530,19 @@ class TitanTrainer:
             buy_model = CatBoostClassifier(**final_buy_params)
             sell_model = CatBoostClassifier(**final_sell_params)
         else:
-            buy_model = lgb.LGBMClassifier(**final_buy_params, class_weight=class_weight)
-            sell_model = lgb.LGBMClassifier(**final_sell_params, class_weight=class_weight)
+            # class_weight is already in final_buy_params from config if set there
+            # But the method arg overrides it if provided. 
+            # We should reconcile.
+            
+            p_buy = final_buy_params.copy()
+            p_sell = final_sell_params.copy()
+            
+            if class_weight is not None:
+                p_buy['class_weight'] = class_weight
+                p_sell['class_weight'] = class_weight
+                
+            buy_model = lgb.LGBMClassifier(**p_buy)
+            sell_model = lgb.LGBMClassifier(**p_sell)
 
         buy_model.fit(X_train_df, y_buy)
         sell_model.fit(X_train_df, y_sell)

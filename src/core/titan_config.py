@@ -23,7 +23,8 @@ LGB_PARAMS_BUY = {
     'bagging_freq': 7,
     'lambda_l1': 0.0207,
     'lambda_l2': 0.0261,
-    'n_jobs': -1
+    'n_jobs': -1,
+    'class_weight': {0: 2.0328, 1: 3.8736, 2: 0.5435}
 }
 
 LGB_PARAMS_SELL = {
@@ -41,19 +42,20 @@ LGB_PARAMS_SELL = {
     'bagging_freq': 6,
     'lambda_l1': 2.970,
     'lambda_l2': 0.212,
-    'n_jobs': -1
+    'n_jobs': -1,
+    'class_weight': {0: 2.0328, 1: 3.8736, 2: 0.5435}
 }
 
 LGB_PARAMS = LGB_PARAMS_BUY # Legacy fallback
 
-# --- SIGNAL GENERATION ---
+# --- SIGNAL GENERATION# Signal Generation
 # Buy Model
 BUY_TARGET_BPS = 5.0        # Precision Alignment (Matches Breakthrough TP)
-BUY_PROB_THRESHOLD = 0.50   # Unified 0.50 Audit Threshold
+BUY_PROB_THRESHOLD = 0.65   # Adjusted for Class Weights (0.50 -> 0.65)
 
 # Sell Model
 SELL_TARGET_BPS = -5.0      # Precision Alignment (Matches Breakthrough TP)
-SELL_PROB_THRESHOLD = 0.50  # Unified 0.50 Audit Threshold
+SELL_PROB_THRESHOLD = 0.65  # Adjusted for Class Weights (0.50 -> 0.65)
 
 # --- EXCLUSIONS ---
 # Toxic Pairs identified during optimization (Negative Expectancy)
