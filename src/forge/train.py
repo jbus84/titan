@@ -452,20 +452,36 @@ class TitanTrainer:
         
         return final_df.filter(pl.col('buy_label').is_not_null())
 
-    def train_candidate(self, dataset_end_date: datetime = None, prob_threshold: float = 0.65, buy_params: dict = None, sell_params: dict = None, target_suffix: str = "") -> dict:
+    def train_candidate(self, dataset_end_date: datetime = None, prob_threshold: float = 0.65, buy_params: dict = None, sell_params: dict = None, target_suffix: str = "", model_type: str = "lightgbm", class_weight: dict = None) -> dict:
         """
         Train a new candidate model.
         target_suffix: "" for 10/40 asymmetric, "_20" for 20/ symmetric.
+        model_type: "lightgbm" or "catboost"
+        class_weight: dict or "balanced" (for LightGBM sk-learn API)
         """
         run_id = str(uuid.uuid4())[:8]
-        print(f"Starting Training Run: {run_id}")
+        print(f"Starting Training Run: {run_id} ({model_type})")
         
         # Resolve Params
-        final_buy_params = cfg.LGB_PARAMS_BUY.copy()
+        if model_type == 'catboost':
+            # Default CatBoost Params if none provided
+            default_cb = {
+                'iterations': 1000, 
+                'learning_rate': 0.05, 
+                'depth': 6, 
+                'loss_function': 'MultiClass',
+                'verbose': False,
+                'allow_writing_files': False
+            }
+            final_buy_params = default_cb.copy()
+            final_sell_params = default_cb.copy()
+        else:
+            final_buy_params = cfg.LGB_PARAMS_BUY.copy()
+            final_sell_params = cfg.LGB_PARAMS_SELL.copy()
+
         if buy_params:
             final_buy_params.update(buy_params)
             
-        final_sell_params = cfg.LGB_PARAMS_SELL.copy()
         if sell_params:
             final_sell_params.update(sell_params)
         
@@ -499,7 +515,8 @@ class TitanTrainer:
         print(f"BUY Label Distribution: TP(1)={ (y_buy==1).sum():,} | SL(0)={ (y_buy==0).sum():,} | Timeout(2)={ (y_buy==2).sum():,} ")
         print(f"SELL Label Distribution: TP(1)={ (y_sell==1).sum():,} | SL(0)={ (y_sell==0).sum():,} | Timeout(2)={ (y_sell==2).sum():,} ")
         
-        # Standardize Features
+        # Standardize Features (CatBoost can handle raw, but let's consistency-check or stick to one pipeline)
+        # Titan typically scales. Let's scale for now to keep mrm parity check simple (unless specifically skipped)
         print(f"Standardizing {len(available_feats)} features...")
         self.scaler = StandardScaler()
         X_train_scaled = self.scaler.fit_transform(X_train)
@@ -507,10 +524,16 @@ class TitanTrainer:
         
         # Train
         print(f"Training on {len(X_train)} rows using {len(available_feats)} features...")
-        buy_model = lgb.LGBMClassifier(**final_buy_params)
-        buy_model.fit(X_train_df, y_buy)
         
-        sell_model = lgb.LGBMClassifier(**final_sell_params)
+        if model_type == 'catboost':
+            from catboost import CatBoostClassifier
+            buy_model = CatBoostClassifier(**final_buy_params)
+            sell_model = CatBoostClassifier(**final_sell_params)
+        else:
+            buy_model = lgb.LGBMClassifier(**final_buy_params, class_weight=class_weight)
+            sell_model = lgb.LGBMClassifier(**final_sell_params, class_weight=class_weight)
+
+        buy_model.fit(X_train_df, y_buy)
         sell_model.fit(X_train_df, y_sell)
         
         # Save
@@ -548,7 +571,8 @@ class TitanTrainer:
             "buy_tp_bps": bps_val,
             "sell_tp_bps": bps_val,
             "sl_bps": bps_val if is_symmetric else 40.0,
-            "target_suffix": target_suffix
+            "target_suffix": target_suffix,
+            "model_type": model_type
         }
         
         with open(os.path.join(run_dir, f"meta.json"), 'w') as f:
