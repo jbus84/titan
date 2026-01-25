@@ -115,8 +115,8 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     
     # 2. Compute Cumulative Metrics within Groups
     df = df.with_columns([
-        (pl.col("log_ret").over("_sign_group").cum_sum() * 10000).alias("cum_log_ret_reset"),
-        (pl.lit(1.0).over("_sign_group").cum_sum()).alias("dir_cum_sum_reset")
+        (pl.col("log_ret").cum_sum().over("_sign_group") * 10000).alias("cum_log_ret_reset"),
+        (pl.int_range(1, pl.len() + 1).over("_sign_group")).alias("dir_cum_sum_reset")
     ])
 
     # Volatility features
@@ -288,7 +288,7 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
         (pl.col("_is_spike").cum_sum().alias("_spike_group"))
     ])
     df = df.with_columns([
-        (pl.lit(1).over("_spike_group").cum_sum()).alias("bars_since_spike")
+        (pl.int_range(1, pl.len() + 1).over("_spike_group")).alias("bars_since_spike")
     ])
 
     # 14. Lagged Momentum & Volatility Features (10 Lags)

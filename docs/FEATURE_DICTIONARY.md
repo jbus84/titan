@@ -23,7 +23,7 @@ Measures the magnitude and "shape" of price action.
 | `atr_14` | **#4 Most Important**. Average True Range. Standard measure of price excursion. |
 | `range_1h` | The total pip-range covered in the last hour. |
 | `range_compression_ratio` | **#10 Most Important**. Current range relative to the 48-hour median. |
-| `bars_since_spike` | **#7 Most Important**. Time elapsed since the last 2.5x volatility spike. |
+| `bars_since_spike` | **#7 Most Important**. Count of 15m bars since the last 2.5x volatility spike. Resets to 1 immediately on a new spike event. |
 
 ## 3. Directional Momentum & Returns
 Captures the velocity and consistency of price movement.
@@ -34,8 +34,8 @@ Captures the velocity and consistency of price movement.
 | `log_ret_norm` | Log return divided by realized volatility. "Volatility-adjusted" direction. |
 | `roc_1h` / `4h` | Rate of Change over 1h and 4h horizons. |
 | `roc_1h_norm` | Rate of Change (1h) normalized by volatility. |
-| `cum_log_ret_reset` | Cumulative log returns that "reset" when direction flips. Measures trend persistence. |
-| `dir_cum_sum_reset` | **#1 Most Important**. Directional frequency metric (Resetting trend persistence). |
+| `cum_log_ret_reset` | Cumulative log returns that **reset to 1** when price direction (sign of return) flips. Measures current trend magnitude. |
+| `dir_cum_sum_reset` | **#3 Most Important**. Count of consecutive bars moving in the same direction. Resets to 1 when direction flips. |
 | `persistence_8` / `16` | Directional consistency score. Signs summed over 8/16 bars. |
 
 ## 4. Efficiency & Trend Quality
@@ -43,7 +43,7 @@ Differentiates between productive "trends" and noisy "chop".
 
 | Feature | Description |
 | :--- | :--- |
-| `efficiency_ratio_30m` | **#3 Most Important**. Abs(Net Change) / Sum(Abs Changes). High = trending, Low = chopping. |
+| `efficiency_ratio_30m` | **#1 Most Important**. Abs(Net Change) / Sum(Abs Changes). High = trending, Low = chopping. Primary filter for alpha quality. |
 | `efficiency_ratio_2h` | Same as above for longer horizons. |
 
 ## 5. Mean-Reversion & Distance
@@ -81,9 +81,10 @@ The most advanced "no-leakage" execution features.
 | `avg_dur_5bps` | **#5 Most Important**. Rolling average time (in bars) it took previously for price to move 5 bps. |
 | `avg_dur_3bps` | **#8 Most Important**. Same as above for 3 bps excursions. |
 
-## 9. Lagged Memory (30 Features)
-To give the model a sense of "acceleration" and "memory", we provide 10 historical lags (shift 1 to 10) for the most critical signals:
+## 9. Efficiency Memory (New)
+To give the model a sense of trend "persistence" and "decay", we have replaced the legacy lagged momentum features with memory depth for the **Efficiency Ratio**. 
 
-1.  **`cum_log_ret_reset_lag1-10`**
-2.  **`dir_cum_sum_reset_lag1-10`**
-3.  **`rv_15m_lag1-10`**
+1.  **`efficiency_ratio_30m_lag1-10`**
+2.  **`efficiency_ratio_2h_lag1-10`**
+
+This shift ensures the model focuses on the **quality of the move** over time, rather than just raw price magnitude.

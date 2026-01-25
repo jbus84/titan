@@ -145,7 +145,7 @@ def precompute_trade_outcomes(candidates):
             mid_arr = (bid_arr + ask_arr) / 2.0
             spread_arr = (ask_arr - bid_arr) / (mid_arr + 1e-9) * 10000 
             
-            for c in group_cands:
+            for j, c in enumerate(group_cands):
                 entry_time = c['time']
                 # User Pivot: 2-hour timeout (8 bars) for micro-scalping
                 timeout_hours = c.get('timeout_hours', 4)
@@ -196,7 +196,7 @@ def precompute_trade_outcomes(candidates):
                         # Market Entry at ASK
                         entry_price_sim = ask_slice[0]
                         ts_slice_trade = ts_slice
-
+ 
                     tp_price = entry_price_sim * (1 + c['tp']/10000)
                     sl_price = entry_price_sim * (1 - c['sl']/10000)
                     

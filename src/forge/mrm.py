@@ -120,9 +120,37 @@ class MRMReporter:
         test_start = val_df['timestamp'].min() if val_df is not None else 'Unknown'
         test_end = val_df['timestamp'].max() if val_df is not None else 'Unknown'
 
-        # --- METRICS ---
-        buy_auc = roc_auc_score((val_df[f"buy_label{meta.get('target_suffix', '')}"] == 1).astype(int), b_c_probs)
-        sell_auc = roc_auc_score((val_df[f"sell_label{meta.get('target_suffix', '')}"] == 1).astype(int), s_c_probs)
+        # Detect target and stops
+        target_sfx = meta.get('target_suffix', '_5')
+        clean_sfx = target_sfx.lstrip('_')
+        parts = clean_sfx.split('_')
+        if len(parts) == 2:
+            tp_bps = float(parts[0])
+            sl_bps = float(parts[1])
+        else:
+            try:
+                tp_bps = float(parts[0])
+            except:
+                tp_bps = 5.0
+            sl_bps = tp_bps if tp_bps > 5.0 else 100.0
+            
+        # Target Horizon
+        if tp_bps >= 25.0: timeout_h = 8.0
+        elif tp_bps >= 20.0: timeout_h = 4.0
+        else: timeout_h = 2.0
+            
+        md_target = target_sfx.strip('_').replace('_', '/')
+        md_sl = sl_bps
+        
+        # --- AUC METRICS ---
+        try:
+            buy_auc = roc_auc_score((val_df[f"buy_label{meta.get('target_suffix', '')}"] == 1).astype(int), b_c_probs)
+            sell_auc = roc_auc_score((val_df[f"sell_label{meta.get('target_suffix', '')}"] == 1).astype(int), s_c_probs)
+        except Exception as e:
+            print(f"Error calculating AUC: {e}")
+            buy_auc = 0.5
+            sell_auc = 0.5
+
         # Generate Markdown
         md = f"""# Titan MRM Report
     
@@ -141,15 +169,16 @@ class MRMReporter:
 ### 0.1 Data Scope
 *   **Training Period**: {train_start} to {train_end}
 *   **Validation/Test Period (OOS)**: {test_start} to {test_end}
-*   **Targeting Logic**: Symmetric Triple Barrier
-*   **Lookahead Horizon**: 16 bars (4 hours)
+*   **Targeting Logic**: Asymmetric Triple Barrier (RR 2.5)
+*   **Lookahead Horizon**: {timeout_h} Hours
 
 ### 0.2 Execution Protocol (Tick Simulation)
-*   **Signal Basis**: {meta.get('target_suffix', '_10').replace('_', '')} BPS Symmetric Target
+*   **Signal Basis**: {md_target} BPS (TP/SL)
 *   **Entry Strategy**: **Limit Order** at Mid-price (Passive Fill).
 *   **Limit Exits**: TP triggers when passive book hits target (No spread cost).
-*   **Time Barrier**: {meta.get('timeout_hours', 2.0)} Hour Hard Exit (Exits at Market).
-*   **Stop Loss**: Defensive Stop ({100.0 if float(meta.get('target_suffix', '_10').replace('_', '')) <= 5.0 else meta.get('sl_bps', 100.0)} BPS).
+*   **Time Barrier**: {timeout_h} Hour Hard Exit (Exits at Market).
+*   **Stop Loss**: {md_sl} BPS.
+*   **Fixed Costs**: 0.5 BPS Commission.
 *   **Fixed Costs**: 0.5 BPS Commission.
 
 ---
@@ -164,9 +193,10 @@ The model's ability to rank winning signals higher than losing ones.
 *   **SELL Side AUC**: {sell_auc:.4f}
 
 ### 1.2 Target Definition
-*   **Buy TP**: {meta.get('buy_tp_bps', 20.0)} BPS
-*   **Sell TP**: {meta.get('sell_tp_bps', 20.0)} BPS
-*   **Stop Loss**: {100.0 if float(meta.get('target_suffix', '_10').replace('_', '')) <= 5.0 else meta.get('sl_bps', 100.0)} BPS (Defensive Filtered)
+*   **Buy TP**: {tp_bps} BPS
+*   **Sell TP**: {tp_bps} BPS
+*   **Stop Loss**: {sl_bps} BPS
+
 
 ### 1.3 Signal Probability Calibration
 Does the model's "Confidence Score" match real-world survival?
@@ -430,20 +460,25 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         return "\n".join(rows)
 
     def _build_importance_table(self, model, feature_names):
-        # LightGBM importance
-        imp = model.feature_importances_
-        # Sort
-        indices = np.argsort(imp)[::-1]
-        
-        rows = []
-        rows.append("| Rank | Feature | Importance |")
-        rows.append("|---|---|---|")
-        
-        for i in range(min(10, len(indices))):
-            idx = indices[i]
-            rows.append(f"| {i+1} | {feature_names[idx]} | {imp[idx]} |")
+        try:
+            # LightGBM importance
+            imp = model.feature_importances_
+            # Sort
+            indices = np.argsort(imp)[::-1]
             
-        return "\n".join(rows)
+            rows = []
+            rows.append("| Rank | Feature | Importance |")
+            rows.append("|---|---|---|")
+            
+            for i in range(min(10, len(indices))):
+                idx = indices[i]
+                # Check if feature_names is list or index
+                fname = feature_names[idx] if idx < len(feature_names) else f"Feat_{idx}"
+                rows.append(f"| {i+1} | {fname} | {imp[idx]} |")
+                
+            return "\n".join(rows)
+        except Exception as e:
+            return f"Error building importance table: {e}"
 
     def _build_tick_table(self, val_df, p_cand, p_prod, thresholds, side='BUY', meta=None, other_probs=None):
         """
@@ -455,33 +490,51 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         
         fill_stats = {}
         
-        # Micro-Scalp Defaults
-        tp_bps = 5.0
-        sl_bps = 100.0 # Force 100 bps defensive stop for scalping unless overridden
-        timeout_h = 2.0
+        # Trend-Following Defaults
+        tp_bps = 20.0
+        sl_bps = 20.0 
+        timeout_h = 4.0 # Default to 4h for 20/20 strategy
         
         if meta:
-            # Detect target from suffix (e.g. _5)
+            # Detect target from suffix (e.g. _5 or _25_10)
             sfx = meta.get('target_suffix', '_5')
-            try:
-                tp_bps = float(sfx.replace('_', ''))
-            except:
-                tp_bps = 5.0
+            # Strip leading underscore
+            clean_sfx = sfx.lstrip('_')
+            parts = clean_sfx.split('_')
             
-            # For 10+ bps symmetric targets, we might want symmetric SL.
-            # But for 3-5 bps, always use defensive wide stop (100).
-            if tp_bps > 5.0:
-                sl_bps = meta.get('sl_bps', 100.0)
+            if len(parts) == 2:
+                # Asymmetric case: _25_10
+                tp_bps = float(parts[0])
+                sl_bps = float(parts[1])
+            elif len(parts) == 1 and parts[0]:
+                # Symmetric case: _10
+                tp_bps = float(parts[0])
+                sl_bps = tp_bps if tp_bps > 5.0 else 100.0
             else:
-                sl_bps = 100.0 # Defensive stop for micro-scalping
+                tp_bps = 5.0
+                sl_bps = 100.0
 
-            timeout_h = meta.get('timeout_hours', 2.0)
+            # Override SL if in meta
+            if 'sl_bps' in meta:
+                sl_bps = meta['sl_bps']
+            
+            # Horizon Detection
+            if tp_bps >= 25.0: timeout_h = 8.0 # Match Horizon used in Label Gen
+            elif tp_bps >= 20.0: timeout_h = 4.0
+            else: timeout_h = 2.0 # Defensive stop for micro-scalping
+
+            # Allow explicit override from meta
+            if 'timeout_hours' in meta:
+                timeout_h = meta['timeout_hours']
 
         print(f" DEBUG: _build_tick_table {side}")
         print(f"   p_cand max: {np.max(p_cand):.4f}, mean: {np.mean(p_cand):.4f}")
         if other_probs is not None:
             print(f"   other_probs max: {np.max(other_probs):.4f}, mean: {np.mean(other_probs):.4f}")
 
+        use_market = os.getenv("USE_MARKET_ENTRY", "false").lower() == "true"
+        entry_val = None if use_market else 0.0
+        
         # Prepare candidates
         # Use .values for alignment safety
         all_candidates = []
@@ -491,12 +544,13 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
             all_candidates.append({
                 'idx': i, 'time': row['timestamp'], 'pair': row['pair'].lower(),
                 'type': side, 'price': row['close'], 'tp': tp_bps, 'sl': sl_bps,
-                'entry_limit_bps': 0.0, 'timeout_hours': timeout_h,
+                'entry_limit_bps': entry_val, 'timeout_hours': timeout_h,
                 'yyyymm': row['timestamp'].strftime('%Y%m'),
                 'prob': prob, 'other_prob': other_probs[i] if other_probs is not None else 0
             })
         
-        print(f"  Running tick simulation for {side} (Limit Entry)...")
+        mode_str = "Market Entry" if use_market else "Limit Entry"
+        print(f"  Running tick simulation for {side} ({mode_str})...")
         all_candidates = precompute_trade_outcomes(all_candidates)
         
         trades_by_threshold = {}
@@ -799,15 +853,18 @@ Verification of model serving via FastAPI logic. (Simulated `req -> predict -> r
         if scaler:
             models['scaler'] = scaler
         
-        # Sample Data
-        if len(X_val) > sample_size:
-            indices = np.random.choice(len(X_val), sample_size, replace=False)
-            sample_scaled = X_val[indices]
-            sample_unscaled = X_val_unscaled[indices] if X_val_unscaled is not None else None
+        # Sample Data (Ensure we use .values for row indexing)
+        X_val_arr = X_val.values if hasattr(X_val, 'values') else X_val
+        X_val_unscaled_arr = X_val_unscaled.values if hasattr(X_val_unscaled, 'values') else X_val_unscaled
+        
+        if len(X_val_arr) > sample_size:
+            indices = np.random.choice(len(X_val_arr), sample_size, replace=False)
+            sample_scaled = X_val_arr[indices]
+            sample_unscaled = X_val_unscaled_arr[indices] if X_val_unscaled_arr is not None else None
         else:
-            sample_scaled = X_val
-            sample_unscaled = X_val_unscaled if X_val_unscaled is not None else None
-            indices = np.arange(len(X_val))
+            sample_scaled = X_val_arr
+            sample_unscaled = X_val_unscaled_arr
+            indices = np.arange(len(X_val_arr))
             
         max_error = 0.0
         passed_count = 0

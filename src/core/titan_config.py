@@ -1,109 +1,101 @@
+
 """
 Titan Strategy Configuration
 ============================
-Centralized parameters for Model Training, Signal Generation, and Portfolio Simulation.
+Centralized parameters for the Parallel Ensemble Strategy.
+Defines the 3-Model production architecture.
 """
 
 # --- DIRECTORIES ---
 TICK_ROOT = '/Users/danielfisher/repositories/forex-directional-forecasting/data/tick'
+MODEL_DIR = 'models/production_cascade'
 
-# Optimized Hyperparameters from Optuna Robust Study
-LGB_PARAMS_BUY = {
-    'objective': 'multiclass',
-    'num_class': 3,
-    'verbosity': -1,
-    'boosting_type': 'gbdt',
-    'seed': 42,
-    'learning_rate': 0.0276,
-    'num_leaves': 120,
-    'max_depth': 11,
-    'min_child_samples': 44,
-    'feature_fraction': 0.543,
-    'bagging_fraction': 0.814,
-    'bagging_freq': 7,
-    'lambda_l1': 0.0207,
-    'lambda_l2': 0.0261,
-    'n_jobs': -1,
-    'class_weight': {0: 2.0328, 1: 3.8736, 2: 0.5435}
-}
+# --- PARALLEL ENSEMBLE CONFIGURATION ---
+# The bot runs these models in parallel.
+# If multiple fire, we stack positions (subject to Risk Limits).
 
-LGB_PARAMS_SELL = {
-    'objective': 'multiclass',
-    'num_class': 3,
-    'verbosity': -1,
-    'boosting_type': 'gbdt',
-    'seed': 42,
-    'learning_rate': 0.0258,
-    'num_leaves': 106,
-    'max_depth': 10,
-    'min_child_samples': 25,
-    'feature_fraction': 0.577,
-    'bagging_fraction': 0.865,
-    'bagging_freq': 6,
-    'lambda_l1': 2.970,
-    'lambda_l2': 0.212,
-    'n_jobs': -1,
-    'class_weight': {0: 2.0328, 1: 3.8736, 2: 0.5435}
-}
+MODELS = [
+    {
+        "name": "vel_10",
+        "description": "Momentum Engine",
+        "file": "vel_10.joblib",
+        "type": "velocity",
+        # Signal Logic
+        "threshold": 0.60,          # MAX PRECISION for 2025 (63.6% Realistic WR)
+        # Regime Gate (High Velocity)
+        "regime": {
+            "dur_5bps_max": 3.3,
+            "dur_3bps_max": 2.5,
+            "dur_5bps_min": 0.0,
+            "min_efficiency": 0.010, # Strict Persistence Filter
+        },
+        # Execution Filters
+        "max_spread_pips": 1.2,     # Robust to standard spreads
+        # Trade Params
+        "tp_bps": 10.0,
+        "sl_bps": 10.0,
+    },
+    {
+        "name": "vel_5",
+        "description": "Cash Flow Engine",
+        "file": "vel_5.joblib",
+        "type": "velocity",
+        # Signal Logic
+        "threshold": 0.60,          # Optimized for Consistency
+        # Regime Gate (High Velocity)
+        "regime": {
+            "dur_5bps_max": 3.3,
+            "dur_3bps_max": 2.5,
+            "dur_5bps_min": 0.0,
+            "min_efficiency": 0.005, # Mid-level Persistence Filter
+        },
+        # Execution Filters
+        "max_spread_pips": 0.6,     # STRICT: Only trades tight spreads
+        # Trade Params
+        "tp_bps": 5.0,
+        "sl_bps": 5.0,
+    },
+    {
+        "name": "rev_5",
+        "description": "Reversion Sniper",
+        "file": "rev_5.joblib",
+        "type": "reversion",
+        # Signal Logic
+        "threshold": 0.56,          # Audit: 72.7% Precision
+        # Regime Gate (Mean Reversion)
+        "regime": {
+            "dur_5bps_max": 4.3,
+            "dur_3bps_max": 2.5,    # (Note: dur_3bps also low in MR usually)
+            "dur_5bps_min": 3.3,    # Must be slower than Vel
+        },
+        # Execution Filters
+        "max_spread_pips": 1.0,     # Standard tolerance
+        # Trade Params
+        "tp_bps": 5.0,
+        "sl_bps": 5.0,
+    }
+]
 
-LGB_PARAMS = LGB_PARAMS_BUY # Legacy fallback
-
-# --- SIGNAL GENERATION# Signal Generation
-# Buy Model
-BUY_TARGET_BPS = 5.0        # Precision Alignment (Matches Breakthrough TP)
-BUY_PROB_THRESHOLD = 0.65   # Adjusted for Class Weights (0.50 -> 0.65)
-
-# Sell Model
-SELL_TARGET_BPS = -5.0      # Precision Alignment (Matches Breakthrough TP)
-SELL_PROB_THRESHOLD = 0.65  # Adjusted for Class Weights (0.50 -> 0.65)
-
-# --- EXCLUSIONS ---
-# Toxic Pairs identified during optimization (Negative Expectancy)
-EXCLUDED_PAIRS = ['EURGBP', 'GBPUSD', 'EURUSD']
-
-# --- PORTFOLIO SIMULATION ---
-MAX_CONCURRENT = 10000      # Unlimited Position Count
-MAX_PER_PAIR = 10000        # Unlimited Per-Pair Count
-# Note: User requested removal of limitations.
+# --- PORTFOLIO RISK MANAGEMENT ---
+INITIAL_BALANCE = 100000.0
 
 # Execution
-FILL_RATE = 0.95            # simulated fill rate for Limit Orders
 EXECUTION_MODE = 'LIMIT'
-USE_KELLY_SIZING = False    # False = Flat Sizing (1.0). True = Kelly-Lite. Start False for max PnL.
-LOT_SIZE = 0.10             # Testing aggressive lot size (User Request)
+FILL_RATE_ASSUMPTION = 0.95
+LOT_SIZE_PER_SIGNAL = 0.10      # Stacked volume: 2 signals = 0.20 lots
 
-# Trade Management (Basis Points)
-# Buy
-BUY_TP_BPS = 5.0        # 5.0 BPS Breakthrough Optimization
-BUY_SL_BPS = 100.0      # 100.0 BPS Defensive Stop
+# Limits
+MAX_OPEN_POSITIONS = 5          # Hard Cap on Stacking
+MAX_DAILY_LOSS_USD = 5000.0     # 5% of 100k
+MAX_SPREAD_TOLERANCE_HARD = 2.0 # Kill switch for all models if spread > 2
 
-# Sell
-SELL_TP_BPS = -5.0      # 5.0 BPS Breakthrough Optimization
-SELL_SL_BPS = 100.0     # 100.0 BPS Defensive Stop
+# Commission (for Simulation/PnL Calc)
+COMMISSION_BPS = 0.5            # Round trip transaction cost
 
-# Costs
-COMMISSION_BPS = 0.5    # $5 round trip per lot = 0.5 bps
+# Global Timeouts
+TIMEOUT_MINUTES = 120           # 2 Hour Hard Stop (8 Bars)
+NEWS_BUFFER_MINUTES = 30        # No entry 30m before/after high impact news
 
-# --- DYNAMIC TP/SL SCALING ---
-DYNAMIC_TPSL = False        # DISABLED - Experiments showed worse performance
-TPSL_SCALE_MIN = 0.5        # Minimum scaling factor
-TPSL_SCALE_MAX = 2.0        # Maximum scaling factor
-
-# --- MODEL-PREDICTED TP (Phase 3) ---
-MODEL_PREDICTED_TP = False  # DISABLED - All experiments failed, fixed TP=20 is optimal
-MIN_PREDICTED_TP = 10.0     # Minimum TP threshold (bps)
-TP_DISCOUNT = 0.8           # Discount factor: TP = predicted_excursion * 0.8
-
-# --- CONFIDENCE-SCALED TP (Phase 4) ---
-CONFIDENCE_SCALED_TP = False # DISABLED - Good (+23k) but baseline (+25k) is better
-# Formula: TP = base_TP × (1 + (prob - threshold) × scale_factor)
-# Higher confidence → wider TP to capture more upside
-CONFIDENCE_SCALE_FACTOR = 1.5  # e.g., prob=0.90 → TP × 1.3; prob=0.70 → TP × 1.0
-
-# FTMO Spreads (Pips)
-FTMO_SPREADS_PIPS = {
-    'AUDJPY': 1.0, 'GBPJPY': 2.5, 'GBPUSD': 0.7, 'EURGBP': 0.3,
-    'EURUSD': 0.1, 'USDCAD': 0.4, 'USDJPY': 0.8, 'NZDUSD': 1.0,
-    'AUDUSD': 0.8, 'USDCHF': 1.2, 'EURJPY': 1.2
-}
-DEFAULT_SPREAD_PIPS = 1.0
+# --- LEGACY PARAMS (Keeping for syntax compatibility if needed temporarily) ---
+BUY_PROB_THRESHOLD = 0.50 
+EXCLUDED_PAIRS = []

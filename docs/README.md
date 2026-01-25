@@ -4,6 +4,7 @@ This directory contains the definitive documentation for the high-performing **T
 
 ## 🚀 Strategy & Execution
 *   **[STRATEGY_MICRO_SCALPING.md](STRATEGY_MICRO_SCALPING.md)**: The core logic of the 5 BPS Triple Barrier strategy. Includes execution rules, risk management, and limit order protocols.
+*   **[REGIME_SPECIFICATION.md](REGIME_SPECIFICATION.md)**: Defines identified market regimes (High Velocity, Mean Reversion, Chop) and targeted strategy parameters for each.
 *   **[MRM_SPECIFICATION.md](MRM_SPECIFICATION.md)**: Definitive guide to the MRM audit methodology, risk metrics, and tick-simulation protocol.
 
 ## 📊 Feature Intelligence

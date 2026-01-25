@@ -34,8 +34,17 @@ def generate_labels():
     df = df.sort(['pair', 'timestamp'])
     
     # Labels to compute
-    bps_targets = [3.0, 5.0, 10.0, 20.0, 25.0, 50.0]
-    horizons = {3.0: 16, 5.0: 16, 10.0: 16, 20.0: 16, 25.0: 20, 50.0: 48}
+    # Format: (TP, SL, Horizon)
+    scenarios = [
+        (3.0, 3.0, 16),
+        (5.0, 1.0, 16), # Testing tight stops?
+        (5.0, 5.0, 16),
+        (10.0, 10.0, 16),
+        (20.0, 20.0, 24),
+        (25.0, 10.0, 32), # THE 2.5 RR TARGET
+        (25.0, 25.0, 32),
+        (50.0, 50.0, 64)
+    ]
     
     def compute_pair_labels(pair_df):
         ask_high = pair_df['ask_high'].to_numpy()
@@ -48,8 +57,11 @@ def generate_labels():
         n = len(pair_df)
         results = {}
         
-        for bps in bps_targets:
-            h = horizons[bps]
+        for tp_bps, sl_bps, h in scenarios:
+            name_tp = int(tp_bps)
+            name_sl = int(sl_bps)
+            col_suffix = f"{name_tp}_{name_sl}" if name_tp != name_sl else f"{name_tp}"
+            
             buy_labels = np.full(n, 2.0)
             sell_labels = np.full(n, 2.0)
             
@@ -62,11 +74,11 @@ def generate_labels():
                 sell_hits_tp = -1
                 sell_hits_sl = -1
                 
-                tp_val = entry_buy * (1 + bps/10000)
-                sl_val = entry_buy * (1 - bps/10000)
+                tp_val = entry_buy * (1 + tp_bps/10000)
+                sl_val = entry_buy * (1 - sl_bps/10000)
                 
-                tp_sell_val = entry_sell * (1 - bps/10000)
-                sl_sell_val = entry_sell * (1 + bps/10000)
+                tp_sell_val = entry_sell * (1 - tp_bps/10000)
+                sl_sell_val = entry_sell * (1 + sl_bps/10000)
                 
                 for s in range(1, h + 1):
                     # BUY Path
@@ -86,12 +98,12 @@ def generate_labels():
                 if sell_hits_tp != -1 and (sell_hits_sl == -1 or sell_hits_tp < sell_hits_sl): sell_labels[i] = 1.0
                 elif sell_hits_sl != -1: sell_labels[i] = 0.0
                 
-            results[f"buy_label_{int(bps)}"] = buy_labels
-            results[f"sell_label_{int(bps)}"] = sell_labels
+            results[f"buy_label_{col_suffix}"] = buy_labels
+            results[f"sell_label_{col_suffix}"] = sell_labels
             
         return pair_df.with_columns([pl.Series(k, v) for k, v in results.items()])
 
-    print("Computing Multi-Target Triple Barrier Labels (Corrected Friction)...")
+    print("Computing Multi-Target Triple Barrier Labels (Including Asymmetric)...")
     # Process each pair
     pairs = df['pair'].unique().to_list()
     final_dfs = []
@@ -104,7 +116,11 @@ def generate_labels():
     master_labels = pl.concat(final_dfs)
     
     # Keep only ID cols and labels to save space
-    label_cols = [f"buy_label_{int(b)}" for b in bps_targets] + [f"sell_label_{int(b)}" for b in bps_targets]
+    label_cols = []
+    for tp, sl, h in scenarios:
+        sfx = f"{int(tp)}_{int(sl)}" if int(tp) != int(sl) else f"{int(tp)}"
+        label_cols.extend([f"buy_label_{sfx}", f"sell_label_{sfx}"])
+        
     out_df = master_labels.select(['pair', 'timestamp'] + label_cols)
     
     output_path = "data/processed/triple_barrier_labels.parquet"

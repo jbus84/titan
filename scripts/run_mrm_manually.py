@@ -56,6 +56,7 @@ def run_manual_mrm(meta_path):
     
     # Validation Set (Post-2025)
     val_df = full_df.filter(pd.to_datetime(full_df['timestamp']) >= pd.to_datetime("2025-01-01")).to_pandas()
+    val_df = val_df.reset_index(drop=True) # Ensure clean index for simulations
     X_val = val_df[meta['features']].fillna(0)
     
     # Apply Scaling

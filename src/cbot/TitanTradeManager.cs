@@ -29,7 +29,7 @@ namespace cAlgo.Robots
         {
             try 
             {
-                Print("DEBUG: Entered OnStart");
+                Print("DEBUG: Entered OnStart - VERSION: DEBUG-PATCH-1");
                 
                 _client = new HttpClient();
                 _client.Timeout = TimeSpan.FromSeconds(10);
@@ -50,7 +50,7 @@ namespace cAlgo.Robots
                 // Subscribe to Pending Order Filled Event (for limit orders)
                 PendingOrders.Filled += OnPendingOrderFilled;
 
-                var msg = $"TitanBot Running\n{BaseUrl}\n{_pairName}";
+                var msg = $"TitanBot DEBUG-1\n{BaseUrl}\n{_pairName}";
                 Chart.DrawStaticText("debug_txt", msg, VerticalAlignment.Top, HorizontalAlignment.Left, Color.Red);
                 Print($"DEBUG: TitanTradeManager Started for {_pairName}. API: {BaseUrl}");
             }
@@ -84,7 +84,7 @@ namespace cAlgo.Robots
                 foreach (var pos in Positions.Where(p => p.SymbolName == SymbolName && p.Label != null))
                 {
                     var ageMinutes = (currentTime - pos.EntryTime).TotalMinutes;
-                    if (ageMinutes > 240)
+                    if (ageMinutes > 120)
                     {
                         Print($"TIME LIMIT: Closing {pos.Id} ({pos.TradeType}) after {ageMinutes:F0} minutes");
                         ClosePosition(pos);
@@ -114,14 +114,15 @@ namespace cAlgo.Robots
 
                 var history = GetHistory();
                 
-                var task = RequestSignal(history, lastCompletedBarTime.ToUniversalTime());
+                var signalTime = lastCompletedBarTime.ToUniversalTime();
+                var task = RequestSignal(history, signalTime, Server.Time.ToUniversalTime());
                 if (task.Wait(TimeSpan.FromSeconds(5)))
                 {
                     _lastProcessedBarTime = lastCompletedBarTime;
-                    var signal = task.Result;
-                    if (signal != null)
+                    var response = task.Result;
+                    if (response != null)
                     {
-                        ProcessSignal(signal);
+                        ProcessEnsembleResponse(response);
                     }
                 }
                 else
@@ -145,15 +146,9 @@ namespace cAlgo.Robots
             var pos = args.Position;
             if (pos.SymbolName == SymbolName && !string.IsNullOrEmpty(pos.Label))
             {
-                 // Capture time on main thread
                  var currentTime = Server.Time.ToUniversalTime();
-                 
-                 // Retrieve the exact closing price from history
-                 var historicalTrade = History.FindLast(pos.Label, pos.SymbolName);
-                 double exitPrice = historicalTrade != null ? historicalTrade.ClosingPrice : pos.EntryPrice;
-
-                 // Fire and forget async notification
-                 _ = NotifyTradeClose(pos.Label, exitPrice, pos.NetProfit, currentTime);
+                 // Notify Close
+                 _ = NotifyTradeClose(pos.Label, pos.EntryPrice, pos.NetProfit, currentTime);
             }
         }
         
@@ -165,7 +160,7 @@ namespace cAlgo.Robots
                 var pos = args.Position;
                 if (pos != null)
                 {
-                    Print($"Limit Order Filled: {pos.Id} @ {pos.EntryPrice:F5}");
+                    Print($"Limit Order Filled: {pos.Id} [{order.Label}] @ {pos.EntryPrice:F5}");
                     var currentTime = Server.Time.ToUniversalTime();
                     _ = NotifyTradeOpen(order.Label, pos.EntryPrice, pos.VolumeInUnits / 100000.0, currentTime);
                 }
@@ -175,7 +170,6 @@ namespace cAlgo.Robots
         private List<object> GetHistory()
         {
             var bars = new List<object>();
-            // Use the explicit 15m series for history
             int endIndex = _m15Bars.Count - 2;
             int startIndex = Math.Max(0, endIndex - 210);
 
@@ -199,28 +193,33 @@ namespace cAlgo.Robots
             PropertyNameCaseInsensitive = true
         };
 
-        private async Task<SignalResponse> RequestSignal(List<object> history, DateTime currentTime)
+        private async Task<PredictionResponse> RequestSignal(List<object> history, DateTime signalTime, DateTime currentTime)
         {
             try
             {
+                Print($"DEBUG: RequestSignal STARTED for {signalTime}");
                 var payload = new
                 {
                     pair = _pairName,
+                    timestamp = signalTime,
                     history = history,
                     current_time = currentTime,
-                    bid = Symbol.Bid,
-                    ask = Symbol.Ask
+                    check_news = true
                 };
 
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _client.PostAsync($"{BaseUrl}/signal", content);
+                Print($"DEBUG: Sending POST to {"http://127.0.0.1:8001/predict"} (Payload size: {json.Length})"); // Hardcoded for debug confirmation
+                var response = await _client.PostAsync($"{BaseUrl}/predict", content);
+                
+                Print($"DEBUG: Response Received. Status: {response.StatusCode}");
                 
                 if (response.IsSuccessStatusCode)
                 {
                     var respStr = await response.Content.ReadAsStringAsync();
-                    return JsonSerializer.Deserialize<SignalResponse>(respStr, _jsonOptions);
+                    Print($"DEBUG: Response Body len: {respStr.Length}");
+                    return JsonSerializer.Deserialize<PredictionResponse>(respStr, _jsonOptions);
                 }
                 else 
                 {
@@ -230,140 +229,153 @@ namespace cAlgo.Robots
             }
             catch (Exception ex)
             {
-                Print($"Exception requesting signal: {ex.Message}");
+                Print($"EXCEPTION in RequestSignal: {ex.GetType().Name} - {ex.Message}");
+                if (ex.InnerException != null) Print($"Inner: {ex.InnerException.Message}");
                 return null;
             }
         }
 
-        private void ProcessSignal(SignalResponse signal)
+        private void ProcessEnsembleResponse(PredictionResponse response)
         {
-             if (signal.allowed && !string.IsNullOrEmpty(signal.action))
+            // 1. Check News Block
+            if (response.news_restricted)
             {
-                if (signal.action == "CLOSE")
-                {
-                    var pos = Positions.Find(signal.signal_id, SymbolName);
-                     // Fallback: If signal_id match fails, find ANY open position for this symbol
-                    if (pos == null) pos = Positions.Find(SymbolName);
+                Print("NEWS_BLOCK: New trades restricted.");
+                return;
+            }
 
-                    if (pos != null)
-                    {
-                        Print($"Closing Trade {pos.Id} Reason: {signal.reason}");
-                        pos.Close();
-                    }
-                    else
-                    {
-                        Print("DEBUG: Received CLOSE signal but no position found. Forcing TMS Sync.");
-                        // Capture time on main thread
-                        var currentTime = Server.Time.ToUniversalTime();
-                        // Force TMS to close the ghost trade to break the loop
-                        _ = NotifyTradeClose(signal.signal_id, 0, 0, currentTime);
-                    }
-                }
-                else
+            // 2. Process Ensemble Signals
+            // If API returns list, use it. Else fall back to legacy signal?
+            // V2.1.0 always returns ensemble_signals (even if empty)
+            
+            if (response.ensemble_signals != null && response.ensemble_signals.Count > 0)
+            {
+                foreach (var sig in response.ensemble_signals)
                 {
-                    // BUY/SELL Logic
-                    var existingPos = Positions.Find(SymbolName);
-                    if (existingPos != null)
-                    {
-                        Print($"DEBUG: Position already open. Ignoring {signal.action}.");
-                    }
-                    else 
-                    {
-                        Print($"Signal Received: {signal.action} @ {signal.probability:P1}");
-                        ExecuteTrade(signal);
-                    }
+                    ProcessSingleSignal(sig);
                 }
             }
-            else
+            else if (response.signal != "HOLD" && response.trade_params != null) 
             {
-                 if (!string.IsNullOrEmpty(signal.reason) && signal.reason != "No signal (below threshold)")
-                     Print($"DEBUG: Rejected. Reason: {signal.reason} (Prob: {signal.probability:P2})");
+                // Fallback for Legacy API (Single Logic)
+                var fallbackSig = new SignalDetail 
+                { 
+                    model_name = "legacy", 
+                    signal = response.signal, 
+                    trade_params = response.trade_params 
+                };
+                ProcessSingleSignal(fallbackSig);
             }
         }
 
-        private void ExecuteTrade(SignalResponse signal)
+        private void ProcessSingleSignal(SignalDetail sig)
         {
-            // Already on Main Thread via ProcessSignal -> OnBar
-            var tradeType = signal.action == "BUY" ? TradeType.Buy : TradeType.Sell;
-            var volume = Symbol.QuantityToVolumeInUnits(signal.lot_size);
+            if (sig.signal == "HOLD") return;
+
+            // Unique Label per Model to allow stacking
+            // Format: "Titan_ModelName"
+            // We only want ONE position per model at a time.
+            string label = $"Titan_{sig.model_name}";
             
-            // Dynamic TP/SL from API (Basis Points)
-            double slPips = 40;
-            double tpPips = 10;
-            
-            if (signal.trade_params != null)
+            // Check if we already have an open position OR pending order for this model
+            var existingPos = Positions.Find(label, SymbolName);
+            var existingOrder = PendingOrders.FirstOrDefault(o => o.Label == label && o.SymbolName == SymbolName);
+
+            if (existingPos != null)
             {
-                // Use correct entry price: BUY enters at ASK, SELL enters at BID
-                double price = tradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid;
-                double slDist = price * (signal.trade_params.sl_bps / 10000.0);
-                slPips = slDist / Symbol.PipSize;
-                
-                double tpDist = price * (signal.trade_params.tp_bps / 10000.0);
-                tpPips = tpDist / Symbol.PipSize;
-                
-                Print($"DEBUG: Market Order TP/SL: Price={price:F5} SL={slPips:F1} pips, TP={tpPips:F1} pips");
+                Print($"IGNORED: Position already active for {sig.model_name}");
+                return;
             }
             
-            // Use Market Order (matches broker reality)
-            var result = ExecuteMarketOrder(tradeType, SymbolName, volume, signal.signal_id, slPips, tpPips);
+            if (existingOrder != null) 
+            {
+                Print($"IGNORED: Pending Limit Order active for {sig.model_name}");
+                return; 
+            }
+
+            // Execute
+            Print($"EXECUTING {sig.model_name}: {sig.signal} @ {sig.probability:P1}");
+            ExecuteLimitTrade(sig, label);
+        }
+
+        private void ExecuteLimitTrade(SignalDetail sig, string label)
+        {
+            var tradeType = sig.signal == "BUY" ? TradeType.Buy : TradeType.Sell;
             
+            // Volume: Default 0.1 lots? Or Use parameter?
+            // Parameter LotSize is global.
+            // Let's use config LotSize (0.05 default).
+            var volume = Symbol.QuantityToVolumeInUnits(LotSize);
+
+            // Passive Entry: Maker Price
+            double targetPrice = tradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
+
+            // TP/SL in Pips
+            double slPips = 100;
+            double tpPips = 5;
+
+            if (sig.trade_params != null)
+            {
+                // Convert BPS to Pips
+                // BPS = 0.01%. 10 BPS = 0.1%.
+                // Pips = (Price * BPS/10000) / PipSize
+                
+                 double slDist = targetPrice * (sig.trade_params.sl_bps / 10000.0);
+                 slPips = slDist / Symbol.PipSize;
+                 
+                 double tpDist = targetPrice * (sig.trade_params.tp_bps / 10000.0);
+                 tpPips = tpDist / Symbol.PipSize;
+                 
+                 // Minimum 1 pip safety?
+                 slPips = Math.Max(1.0, slPips);
+                 tpPips = Math.Max(1.0, tpPips);
+            }
+
+            // Expiry
+            DateTime? expiry = Server.Time.AddMinutes(15); 
+
+            // Place Limit
+            var result = PlaceLimitOrder(tradeType, SymbolName, volume, targetPrice, label, slPips, tpPips, expiry);
+
             if (result.IsSuccessful)
             {
-                var pos = result.Position;
-                Print($"Trade Executed: {pos.Id} {pos.TradeType} @ {pos.EntryPrice}");
-                var currentTime = Server.Time.ToUniversalTime();
-                _ = NotifyTradeOpen(signal.signal_id, pos.EntryPrice, signal.lot_size, currentTime);
+                Print($"Placed Limit for {label} (TP:{tpPips:F1}, SL:{slPips:F1})");
             }
             else
             {
-                Print($"Execution Failed: {result.Error}");
+                Print($"Order Failed for {label}: {result.Error}");
             }
         }
 
         private async Task NotifyTradeOpen(string signalId, double price, double lots, DateTime openTime)
         {
-             try
-            {
-                var payload = new
-                {
-                    signal_id = signalId,
-                    entry_price = price,
-                    lot_size = lots,
-                    open_time = openTime.ToString("O") // Correctly formatted ISO8601
-                };
-                
-                var json = JsonSerializer.Serialize(payload);
-                await _client.PostAsync($"{BaseUrl}/trade/open", new StringContent(json, Encoding.UTF8, "application/json"));
-            }
-            catch {}
+             // Stub for webhook logging
+             await Task.CompletedTask;
         }
 
         private async Task NotifyTradeClose(string signalId, double exitPrice, double pnlUsd, DateTime closeTime)
         {
-             try
-            {
-                var payload = new
-                {
-                    signal_id = signalId,
-                    exit_price = exitPrice,
-                    pnl_usd = pnlUsd,
-                    close_time = closeTime.ToString("O")
-                };
-                var json = JsonSerializer.Serialize(payload);
-                await _client.PostAsync($"{BaseUrl}/trade/close", new StringContent(json, Encoding.UTF8, "application/json"));
-            }
-            catch {}
+             // Stub for webhook logging
+             await Task.CompletedTask;
         }
     }
 
-    public class SignalResponse
+    // --- JSON MOELS ---
+    public class PredictionResponse
     {
-        public string signal_id { get; set; }
-        public string action { get; set; }
+        public string pair { get; set; }
+        public string timestamp { get; set; }
+        public string signal { get; set; } // Legacy top level
+        public List<SignalDetail> ensemble_signals { get; set; }
+        public TradeParams trade_params { get; set; } // Legacy top level
+        public bool news_restricted { get; set; }
+    }
+
+    public class SignalDetail
+    {
+        public string model_name { get; set; }
+        public string signal { get; set; }
         public double probability { get; set; }
-        public double lot_size { get; set; }
-        public bool allowed { get; set; }
-        public string reason { get; set; }
         public TradeParams trade_params { get; set; }
     }
 

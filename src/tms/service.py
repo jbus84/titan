@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Optional
 from pathlib import Path
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -23,11 +23,9 @@ PREDICTION_API_URL = os.getenv("PREDICTION_API_URL", "http://localhost:8000")
 # Bar capture log file
 BAR_CAPTURE_FILE = Path("data/ctrader_bars.jsonl")
 
-app = FastAPI(
-    title="Titan Trade Management Service",
-    description="Track trade lifecycle, state, and FTMO compliance.",
-    version="1.0.0"
-)
+router = APIRouter()
+
+# --- Pydantic Models ---
 
 
 # --- Pydantic Models ---
@@ -105,20 +103,18 @@ class RiskStatusResponse(BaseModel):
 
 # --- Startup ---
 
-@app.on_event("startup")
-def startup():
-    init_db()
+# Startup moved to main.py
 
 
 # --- Endpoints ---
 
-@app.get("/health")
+@router.get("/health")
 def health():
     return {"status": "ok", "service": "TMS"}
 
 
-@app.post("/signal", response_model=SignalResponse)
-async def request_signal(req: SignalRequest, db: Session = Depends(get_db_session)):
+# @router.post("/signal", response_model=SignalResponse)
+async def request_signal_deprecated(req: SignalRequest, db: Session = Depends(get_db_session)):
     """
     Request a trading signal. Calls Prediction API and checks risk limits.
     Allows concurrent BUY+SELL on same pair (hedging permitted by FTMO).
@@ -356,7 +352,7 @@ async def request_signal(req: SignalRequest, db: Session = Depends(get_db_sessio
     )
 
 
-@app.post("/trade/open", response_model=TradeOpenResponse)
+@router.post("/trade/open", response_model=TradeOpenResponse)
 def open_trade(req: TradeOpenRequest, db: Session = Depends(get_db_session)):
     """
     Client notifies that a trade was opened.
@@ -378,7 +374,7 @@ def open_trade(req: TradeOpenRequest, db: Session = Depends(get_db_session)):
     return TradeOpenResponse(trade_id=trade.id, status="OPEN")
 
 
-@app.post("/trade/close", response_model=TradeCloseResponse)
+@router.post("/trade/close", response_model=TradeCloseResponse)
 def close_trade(req: TradeCloseRequest, db: Session = Depends(get_db_session)):
     """
     Client notifies that a trade was closed.
@@ -408,7 +404,7 @@ def close_trade(req: TradeCloseRequest, db: Session = Depends(get_db_session)):
     return TradeCloseResponse(trade_id=trade.id, status="CLOSED", pnl_usd=req.pnl_usd)
 
 
-@app.get("/trade/{trade_id}", response_model=TradeResponse)
+@router.get("/trade/{trade_id}", response_model=TradeResponse)
 def get_trade(trade_id: str, db: Session = Depends(get_db_session)):
     """
     Get state of a specific trade.
@@ -431,7 +427,7 @@ def get_trade(trade_id: str, db: Session = Depends(get_db_session)):
     )
 
 
-@app.get("/trades/open", response_model=list[TradeResponse])
+@router.get("/trades/open", response_model=list[TradeResponse])
 def get_open_trades(db: Session = Depends(get_db_session)):
     """
     List all currently open trades.
@@ -453,7 +449,7 @@ def get_open_trades(db: Session = Depends(get_db_session)):
     ]
 
 
-@app.get("/status", response_model=RiskStatusResponse)
+@router.get("/status", response_model=RiskStatusResponse)
 def get_status(db: Session = Depends(get_db_session)):
     """
     Get current daily PnL, drawdown, and FTMO limit proximity.

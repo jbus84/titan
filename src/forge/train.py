@@ -127,7 +127,8 @@ class TitanTrainer:
             df = df.join(labels_df, on=['pair', 'timestamp'], how='left')
             
             # Simple check if join worked (at least one label col should exist)
-            if 'buy_label_10' in df.columns:
+            label_cols = [c for c in df.columns if 'label' in c]
+            if label_cols:
                 return df
             print("Cache join failed or columns missing. Falling back to re-computation...")
 
@@ -560,14 +561,20 @@ class TitanTrainer:
         joblib.dump(self.scaler, scaler_path)
         
         # Metadata
-        # Resolve TP/SL from suffix
-        try:
-            bps_str = target_suffix.replace("_", "")
-            bps_val = float(bps_str) if bps_str else 10.0
-            is_symmetric = target_suffix.startswith("_")
-        except:
-            bps_val = 10.0
-            is_symmetric = False
+        # Resolve TP/SL from suffix (e.g. _5 or _25_10)
+        clean_sfx = target_suffix.lstrip('_')
+        parts = clean_sfx.split('_')
+        if len(parts) == 2:
+            buy_tp = float(parts[0])
+            sell_tp = float(parts[0])
+            sl_val = float(parts[1])
+        else:
+            try:
+                buy_tp = float(parts[0]) if parts[0] else 10.0
+            except:
+                buy_tp = 10.0
+            sell_tp = buy_tp
+            sl_val = buy_tp if buy_tp > 5.0 else 100.0
 
         meta = {
             "run_id": run_id,
@@ -579,9 +586,10 @@ class TitanTrainer:
             "sell_params": final_sell_params,
             "buy_path": buy_path,
             "sell_path": sell_path,
-            "buy_tp_bps": bps_val,
-            "sell_tp_bps": bps_val,
-            "sl_bps": bps_val if is_symmetric else 40.0,
+            "buy_tp_bps": buy_tp,
+            "sell_tp_bps": sell_tp,
+            "sl_bps": sl_val,
+            "timeout_hours": 8.0 if buy_tp >= 25.0 else (4.0 if buy_tp >= 20.0 else 2.0),
             "target_suffix": target_suffix,
             "model_type": model_type
         }

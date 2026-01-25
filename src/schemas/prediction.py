@@ -52,17 +52,26 @@ class TradeParams(BaseModel):
     sl_bps: float = Field(..., description="Stop Loss in Basis Points")
     time_limit_mins: int = Field(120, description="Time Exit (Minutes)")
 
+class SignalDetail(BaseModel):
+    model_name: str
+    signal: Literal["BUY", "SELL", "HOLD"]
+    probability: float
+    trade_params: Optional[TradeParams] = None
+
 class PredictionResponse(BaseModel):
     pair: str
     timestamp: datetime
-    buy_prob: float = Field(..., description="Probability of Buy Signal")
-    sell_prob: float = Field(..., description="Probability of Sell Signal")
-    signal: Literal["BUY", "SELL", "HOLD"] = Field(..., description="Final Decision")
+    buy_prob: float = Field(..., description="Legacy: Max Buy Prob")
+    sell_prob: float = Field(..., description="Legacy: Max Sell Prob")
+    signal: Literal["BUY", "SELL", "HOLD"] = Field(..., description="Legacy: Primary Decision")
     
     # Execution Parameters (Only present if Signal != HOLD)
     trade_params: Optional[TradeParams] = None
     
+    # New: Parallel Ensemble Signals
+    ensemble_signals: List[SignalDetail] = Field(default_factory=list, description="List of all independent model signals")
+    
     # Metadata
     news_restricted: bool = Field(False, description="True if blocked by NFP/CPI/FOMC")
-    threshold_used: float = Field(..., description="Probability Threshold")
-    model_version: str = Field("v2.0.0", description="Model Version")
+    threshold_used: float = Field(..., description="Legacy: Threshold")
+    model_version: str = Field("v2.1.0-Ensemble", description="Model Version")
