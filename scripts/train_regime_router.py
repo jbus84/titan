@@ -71,7 +71,7 @@ def train_regime_router():
     
     features = [c for c in trainer.feature_cols if c in pdf.columns]
     
-    output_dir = "models/router"
+    output_dir = "models/production/v2_structural"
     os.makedirs(output_dir, exist_ok=True)
     
     metadata = {}

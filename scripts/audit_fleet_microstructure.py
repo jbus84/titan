@@ -56,8 +56,8 @@ def audit_fleet_microstructure():
         
         # Load Model
         try:
-            m_buy = joblib.load(f"models/router/{model_name}_buy.joblib")
-            m_sell = joblib.load(f"models/router/{model_name}_sell.joblib")
+            m_buy = joblib.load(f"models/production/v2_structural/{model_name}_buy.joblib")
+            m_sell = joblib.load(f"models/production/v2_structural/{model_name}_sell.joblib")
         except:
             print(f"Model missing: {model_name}")
             continue

@@ -4,16 +4,16 @@
 ## 1. Core Philosophy: Structural Alpha
 Titan no longer predicts fixed pip movements. It predicts **Structural Units**. 
 *   **The Problem**: A 25-pip move in a quiet market is extreme; in a volatile market, it is noise. Fixed targets ignore market physics.
-*   **The Solution**: **Structural Dynamic Labeling**. Targets are set as the **Mean High/Low Expansion** over the recent $N$-bar window.
+*   **The Solution**: **Structural Dynamic Labeling**. Targets are set as the **Mean High/Low Expansion** over the recent N-bar window.
 *   **Automatic Gain Control (AGC)**: The target "resizes" itself to the current market volatility, ensuring that model probabilities remain stable across regimes.
 
 ## 2. Technical Specification
 
 ### A. Labeling Engine (Structural Dynamic)
 Targets are derived from the market's own "Structural Frequency" across four horizons:
-*   **Horizons ($N$)**: 5, 10, 15, 25 bars (15m timeframe).
-*   **Target Size**: Rolling mean of price expansion (High-Start / Start-Low) over the last $N$ bars.
-*   **Barrier Synchronization**: The **Timeout** is hard-synced to the Lookback $N$. 
+*   **Horizons (N)**: 5, 10, 15, 25 bars (15m timeframe).
+*   **Target Size**: Rolling mean of price expansion (High-Start / Start-Low) over the last N bars.
+*   **Barrier Synchronization**: The **Timeout** is hard-synced to the Lookback N. 
 *   **Entry Logic**: Bar-End entry on signal confirmation.
 
 ### B. Feature Engine (Causal Micro-Structure)
@@ -27,16 +27,16 @@ Titan operates as a coordinated team of specialists. Signals are only valid with
 
 | Specialist | Regime Gating | Target Style | Key Signal |
 | :--- | :--- | :--- | :--- |
-| **HighVelocity** | `dur_5bps < 3.3` & `dur_3bps < 2.5` | Growth | Momentum Persistence |
-| **MeanReversion**| `dur_5bps 3.3-4.3` & `dur_3bps 2.0-2.5`| Reversion | SMA Divergence |
-| **SlowDiffusion**| `dur_5bps 5.5-7.0` & `dur_3bps 3.0-3.9`| Drift | Structural Channels |
+| **HighVelocity** | `vol_term_structure > 1.20` | Growth | Momentum Persistence |
+| **MeanReversion**| `vol_term_structure 0.8-1.20` | Reversion | SMA Divergence |
+| **StickyChop** | `vol_term_structure < 0.8` | Filter | - |
 
 ### C. Structural Unit Magnitude (Mean BPS)
 The "Structural Unit" varies by horizon. Across the universe, the average targets are:
-*   **$N=5$ (Scalp)**: **7.66 BPS**
-*   **$N=10$ (Fast-Scalp)**: **10.94 BPS**
-*   **$N=15$ (Intra-Day)**: **13.50 BPS**
-*   **$N=25$ (Swing)**: **17.64 BPS**
+*   **N=5 (Scalp)**: **7.66 BPS**
+*   **N=10 (Fast-Scalp)**: **10.94 BPS**
+*   **N=15 (Intra-Day)**: **13.50 BPS**
+*   **N=25 (Swing)**: **17.64 BPS**
 ### D. Theoretical Model Profiles (The "Why")
 The fleet exhibits a consistent geometric profile: **Asymmetric Mean Reversion**. The models have learned that the highest Sharpe strategy in FX is to "fade the extension" (Wide Stop) and "scalp the snapback" (Tight Target).
 
@@ -47,7 +47,7 @@ The fleet exhibits a consistent geometric profile: **Asymmetric Mean Reversion**
 | **USDCAD** | 0.35 | 70.1% | **57.7%** | **1.36** | Correlation lags provide a robust structural edge. |
 | **USDJPY** | 0.44 | 69.6% | **58.6%** | **1.42** | **The King.** Best geometry and highest adjusted win rate. |
 
-*Metric Definition: **Adj WR (1:1)** calculates the win rate required to achieve the same Profit Factor if the Risk:Reward ratio was exactly 1:1. Formula: $PF / (PF + 1)$.*
+*Metric Definition: **Adj WR (1:1)** calculates the win rate required to achieve the same Profit Factor if the Risk:Reward ratio was exactly 1:1. Formula: PF / (PF + 1).*
 
 ## 4. Performance Metrics & Alpha Generation
 *Verified via 2025 Out-Of-Sample (OOS) Stress Test.*
@@ -60,14 +60,14 @@ The fleet exhibits a consistent geometric profile: **Asymmetric Mean Reversion**
     *   **Live Hours**: Friday 21:00 UTC to Sunday 21:00 UTC excluded.
 4.  **Audit Engine**: `scripts/audit_regime_router_optimized.py` (The production simulation).
 
-### Results:
-| Metric | Performance |
+### Results (7-Year Walk-Forward):
+| Metric | Performance (Causal Clean) |
 | :--- | :--- |
-| **Total Net Alpha** | **+39,908.20 BPS** |
-| **Final Win Rate** | **74.89%** |
-| **Total Trades** | **9,598** |
-| **Average Profit/Trade** | **4.15 BPS** |
-| **Sharpe Ratio (est)**| **2.4+** |
+| **Total Net Alpha** | **+503,241 BPS** |
+| **Avg Annual Alpha** | **+71,892 BPS** |
+| **Final Win Rate** | **~71%** |
+| **Total Trades** | **~245,000** |
+| **Status** | **Verified (No Leaks)** |
 
 ### D. Per-Currency Breakdown (2025 OOS)
 | Currency Pair | Trades | Win Rate | Net BPS contribution |

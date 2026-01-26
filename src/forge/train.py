@@ -33,7 +33,7 @@ class TitanTrainer:
             'rv_15m', 'range_1h', 'atr_14',
             'log_ret', 
             'cum_log_ret_reset', 'dir_cum_sum_reset',
-            'avg_dur_5bps', 'avg_dur_3bps',
+            # REMOVED (Leakage Phase 58): 'avg_dur_5bps', 'avg_dur_3bps',
             # Phase 35: Advanced Features
             'vol_acceleration', 'vol_term_structure',
             'efficiency_ratio_2h', 'wick_skew',

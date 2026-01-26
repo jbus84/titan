@@ -65,8 +65,8 @@ def audit_structural_production():
     for pair, reg_col, N, model_base, th in router_map:
         if model_base not in models:
             models[model_base] = {
-                'buy': joblib.load(f"models/router/{model_base}_buy.joblib"),
-                'sell': joblib.load(f"models/router/{model_base}_sell.joblib")
+                'buy': joblib.load(f"models/production/v2_structural/{model_base}_buy.joblib"),
+                'sell': joblib.load(f"models/production/v2_structural/{model_base}_sell.joblib")
             }
             if feature_cols is None:
                 feature_cols = models[model_base]['buy'].feature_name_

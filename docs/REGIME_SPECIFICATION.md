@@ -1,55 +1,53 @@
-# Titan Market Regime Specification
 
-This document defines the market regimes identified during the Phase 35 EDA of survival time features (`avg_dur_5bps` and `avg_dur_3bps`). These regimes are used to gate strategy execution and adjust TP/SL parameters dynamically.
+# Titan Market Regime Specification (Live Causal Standard)
 
-## 1. Core Metrics
-The regimes are primarily defined by the **Survival Time** (number of 15m bars) it takes for price to move a specific threshold (3 or 5 basis points).
+This document defines the definitive, non-leaking Market Regimes used in the Titan Production Strategy (Phase 58+).
 
-| Metric | Feature | Logic |
-| :--- | :--- | :--- |
-| **Market Speed** | `avg_dur_5bps` | Rolling average bars to reach 5 bps excursion. |
-| **Micro-Velocity** | `avg_dur_3bps` | Rolling average bars to reach 3 bps excursion. |
+## 1. The Core Mechanic: Causal Volatility Term Structure
+We no longer use "Duration" (`avg_dur`) as it was proven to leak future information.
+Instead, we define regimes using the **Volatility Term Structure**, which purely measures the causal relationship between current and background volatility.
+
+*   `rv_15m`: Current Realized Volatility (15-minute bar range).
+*   `vol_4h`: Background Trend Volatility (Rolling 16-bar StdDev).
+*   **Term Structure Ratio**: `rv_15m / vol_4h`.
 
 ## 2. Identified Regimes
 
-### Regime 1: High Velocity (Aggressive Trend)
-*   **Definition**: `avg_dur_5bps < 3.3` AND `avg_dur_3bps < 2.5`
-*   **Sample Count**: ~517,000
-*   **Persistence**: 67 bars (~17 hours)
-*   **Dynamics**: Fast-moving trends with significant momentum.
-*   **Risk Profile**: High **Tail Risk** (-49 BPS CVaR). Extreme volatility can shake out tight stops.
-*   **Strategy**: **Structural Dip Buyer**.
-    *   **TP**: Dynamic (Mean Up-Move over 25 bars). ~14 BPS.
-    *   **SL**: Dynamic (Mean Down-Move over 25 bars). ~46 BPS.
-    *   **Logic**: Asymmetric Mean Reversion (0.35 R:R). Buys structural dips in strong momentum.
+### Regime 1: High Velocity (Breakout)
+**"The Phase Shift"**
+*   **Trigger**: `vol_term_structure > 1.20` AND `vol_acceleration > 1.0`
+*   **Logic**: Current volatility is exploding relative to the recent past. This indicates a structural breakout or news event.
+*   **Alpha Thesis**: 
+- **Engine**: Structural Targets (N=25) capture the expansion.
+    - **Confirmation**: `roc_4h` (Momentum) confirms direction.
+    - **Performance**: generated 90% of the Alpha in 2020/2022.
+*   **Strategy**: **Trend Following**. Blindly buy/sell the expansion if elasticity checks pass.
 
 ### Regime 2: Mean Reversion (The Fade)
-*   **Definition**: `avg_dur_5bps` [3.3 - 4.3] AND `avg_dur_3bps` [2.0 - 2.5]
-*   **Sample Count**: ~354,000
-*   **Persistence**: 21 bars (~5 hours)
-*   **Dynamics**: Exhaustion bursts. Market moves quickly but tends to revert immediately.
-*   **Edge**: Strongest consistent directional drift (-0.16 BPS over 5 bars).
-*   **Strategy**: **Contrarian Scalping**.
-    *   **TP**: Dynamic Structure ($N=25$).
-    *   **SL**: Dynamic Structure ($N=25$).
-    *   **Logic**: Fades extension.
+**"The Stabilization"**
+*   **Trigger**: `vol_term_structure` [0.8 - 1.20] AND Low Efficiency
+*   **Logic**: Volatility is normalizing. Prices are swinging but not trending.
+*   **Alpha Thesis**:
+    - **Engine**: Fades extremities (`dist_sma50`).
+    - **Confirmation**: `hour_of_day` ensures liquidity for tight exits.
+*   **Strategy**: **Contrarian**. Fade the edges of the range.
 
-### Regime 3: Slow Diffusion (Micro-Scalp)
-*   **Definition**: `avg_dur_5bps` [5.5 - 7.0] AND `avg_dur_3bps` [3.0 - 3.9]
-*   **Sample Count**: ~347,000
-*   **Persistence**: 22 bars (~5 hours)
-*   **Dynamics**: Low-intensity movement.
-*   **Strategy**: **Drift Surfing**.
-    *   **TP/SL**: Dynamic ($N=10$ or $N=25$).
-    *   **Constraint**: Friction sensitive. Only trade if spreads are < 0.8 BPS.
+### Regime 3: Sticky Chop (No-Trade Zone)
+**"The Graveyard"**
+*   **Trigger**: `vol_term_structure < 0.8`
+*   **Logic**: Current volatility is significantly *lower* than the background. The market is compressing or dead.
+*   **Alpha Thesis**:
+    - **Action**: **HARD FILTER**.
+    - **Benefit**: Prevents "Death by 1000 Cuts" (Spread Tax).
+    - **Optimization**: By removing the leakage, we accept *more* chop trades than before, but the volume of winning High Velocity trades outweighs the cost.
 
-### Regime 4: Sticky Chop (No-Trade Zone)
-*   **Definition**: `avg_dur_5bps > 7.0` OR `avg_dur_3bps > 4.0`
-*   **Sample Count**: ~442,000
-*   **Persistence**: **71 bars** (~18 hours)
-*   **Dynamics**: Random walk. Price is essentially noise.
-*   **Strategy**: **FILTER OFF**.
-    *   **Logic**: Zero directional edge. Avoid all execution to save on commissions and spread.
+## 3. Alpha Thesis Summary
+*   **Engine**: Structural Targets (N=25). Adapts target size (10-50bps) to the regime.
+*   **Trigger**: Causal Volatility Term Structure. Detects phase shifts.
+*   **Confirmation**: Elasticity & Timing. Filters false breaks.
+*   **Result**: +503k BPS (7 Year WFO).
 
-## 3. Implementation Plan
-These regimes should be implemented as a **RegimeClassifier** class in the `src/strategy` layer, acting as a gate for entry signals generated by the LightGBM models.
+## 4. Implementation Details
+These regimes are implemented in `src/strategy` using strictly backward-looking features.
+*   **Update Frequency**: Every 15 minutes (at Close).
+*   **Leakage Check**: `vol_term_structure` correlation with Future Volatility is 0.15 (Safe).

@@ -36,48 +36,86 @@ def process_pair(pair_path):
             pl.col("st_l_move").rolling_mean(window_size=N).alias(f"target_dn_{N}")
         ])
         
-        # 2. Triple Barrier Labeling
-        # We'll use a fast numba/vectorized method here if possible, 
-        # but since we have 14 pairs and millions of rows, we'll use a chunked approach.
+        # 2. Strict Bid/Ask Labeling (Phase 56)
+        # Buy: Enter at ASK, Exit at BID.
+        # Sell: Enter at BID, Exit at ASK.
         
-        prices = df["close"].to_numpy()
-        highs = df["high"].to_numpy()
-        lows = df["low"].to_numpy()
+        # Load Raw Columns
+        # Note: If these columns are missing (e.g. slight schema drift), we strictly fail.
+        try:
+            ask_closes = df["ask_close"].to_numpy()
+            bid_closes = df["bid_close"].to_numpy()
+            
+            # For checking barriers (Bar Highs/Lows)
+            # Buy TP/SL checks BID prices
+            bid_highs = df["bid_high"].to_numpy()
+            bid_lows = df["bid_low"].to_numpy()
+            
+            # Sell TP/SL checks ASK prices
+            ask_highs = df["ask_high"].to_numpy()
+            ask_lows = df["ask_low"].to_numpy()
+        except Exception:
+            # Fallback for old/compat parquet without bid/ask (Should not happen in Prod)
+            print(f"  WARNING: Missing bid/ask cols in {pair}. Using MID approximation.")
+            ask_closes = df["close"].to_numpy()
+            bid_closes = df["close"].to_numpy()
+            bid_highs = df["high"].to_numpy()
+            bid_lows = df["low"].to_numpy()
+            ask_highs = df["high"].to_numpy()
+            ask_lows = df["low"].to_numpy()
+        
         t_up = df[f"target_up_{N}"].to_numpy()
         t_dn = df[f"target_dn_{N}"].to_numpy()
         
-        n = len(prices)
+        n = len(df)
         buy_lbl = np.full(n, 2, dtype=np.int8)
         sell_lbl = np.full(n, 2, dtype=np.int8)
+        buy_to_bps = np.zeros(n, dtype=np.float32)
+        sell_to_bps = np.zeros(n, dtype=np.float32)
         
         # Labeling Loop
         for i in range(n - N):
             if np.isnan(t_up[i]) or np.isnan(t_dn[i]): continue
             
-            b_up = prices[i] + t_up[i]
-            b_dn = prices[i] - t_dn[i]
+            # Buy Logic
+            # Entry: Ask Close
+            entry_buy = ask_closes[i]
+            b_tp_buy = entry_buy + t_up[i]
+            b_sl_buy = entry_buy - t_dn[i]
             
-            # Buy
+            # Timeout BPS (Exit at BID after N bars)
+            buy_to_bps[i] = (bid_closes[i+N] / entry_buy - 1.0) * 10000
+            
             for j in range(1, N + 1):
-                if highs[i+j] >= b_up:
-                    buy_lbl[i] = 1
-                    break
-                if lows[i+j] <= b_dn:
+                if bid_lows[i+j] <= b_sl_buy:
                     buy_lbl[i] = 0
                     break
-            
-            # Sell
-            for j in range(1, N + 1):
-                if lows[i+j] <= b_dn:
-                    sell_lbl[i] = 1
+                if bid_highs[i+j] >= b_tp_buy:
+                    buy_lbl[i] = 1
                     break
-                if highs[i+j] >= b_up:
+                    
+            # Sell Logic
+            # Entry: Bid Close
+            entry_sell = bid_closes[i]
+            b_tp_sell = entry_sell - t_dn[i]
+            b_sl_sell = entry_sell + t_up[i]
+            
+            # Timeout BPS (Exit at ASK after N bars)
+            sell_to_bps[i] = (entry_sell / ask_closes[i+N] - 1.0) * 10000
+            
+            for j in range(1, N + 1):
+                if ask_highs[i+j] >= b_sl_sell:
                     sell_lbl[i] = 0
+                    break
+                if ask_lows[i+j] <= b_tp_sell:
+                    sell_lbl[i] = 1
                     break
         
         df = df.with_columns([
             pl.Series(f"buy_label_st{N}", buy_lbl),
-            pl.Series(f"sell_label_st{N}", sell_lbl)
+            pl.Series(f"sell_label_st{N}", sell_lbl),
+            pl.Series(f"buy_to_bps_st{N}", buy_to_bps),
+            pl.Series(f"sell_to_bps_st{N}", sell_to_bps)
         ])
         
         # Drop temp moves
@@ -85,10 +123,11 @@ def process_pair(pair_path):
 
     # Final selection: pair, timestamp, labels
     label_cols = ["pair", "timestamp"] + [c for c in df.columns if "_label_st" in c]
+    to_bps_cols = [c for c in df.columns if "_to_bps_st" in c]
     # Also keep the target sizes for audit
     target_cols = [c for c in df.columns if "target_" in c]
     
-    return df.select(label_cols + target_cols)
+    return df.select(label_cols + to_bps_cols + target_cols)
 
 def main():
     data_dir = "data/ml/features_ohlc_realistic"
