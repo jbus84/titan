@@ -27,21 +27,32 @@ def audit_oos_full():
         '2025': (datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 1, tzinfo=timezone.utc))
     }
     
-    # Define Models to Audit (Explicit BUY/SELL)
+    # ADD STATIONARY FEATURES (On The Fly)
+    print("Engineering Stationary Features (Rolling 20-Day)...")
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps").rolling_mean(window_size=1920)).alias("_avg_dur_baseline"),
+        (pl.col("vol_1h").rolling_mean(window_size=1920)).alias("_vol_1h_baseline")
+    ])
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps") / (pl.col("_avg_dur_baseline") + 0.01)).alias("avg_dur_5bps_rel"),
+        (pl.col("vol_1h") / (pl.col("_vol_1h_baseline") + 0.01)).alias("vol_1h_rel")
+    ])
+    
+    # Define Models to Audit (EURUSD Only)
     model_configs = [
-        {'target': 'global_20', 't': 0.52, 'tp': 20.0, 'sl': 20.0, 'regime': 'global'},
-        {'target': 'global_10', 't': 0.52, 'tp': 10.0, 'sl': 10.0, 'regime': 'global'},
+        {'target': 'eurusd_20', 't': 0.52, 'tp': 20.0, 'sl': 20.0, 'regime': 'global'},
     ]
     
-    profitable_pairs = ['EURUSD', 'USDJPY', 'EURJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCHF', 'EURCHF']
+    # FILTER FOR EURUSD ONLY
+    profitable_pairs = ['EURUSD']
     
     print(f"Loading Models...")
     models = {}
     for m in model_configs:
         name = m['target']
         models[name] = {}
-        models[name]['buy'] = joblib.load(f"models/global_pivot/{name}_buy.joblib")
-        models[name]['sell'] = joblib.load(f"models/global_pivot/{name}_sell.joblib")
+        models[name]['buy'] = joblib.load(f"models/eurusd_pivot/{name}_buy.joblib")
+        models[name]['sell'] = joblib.load(f"models/eurusd_pivot/{name}_sell.joblib")
 
     # Pre-calculate features/probs for efficinecy? No, do per year to save memory if needed, but loading all is fine.
     
@@ -61,7 +72,7 @@ def audit_oos_full():
         # Calculate Probabilities
         # We need to do this for each model because they might use slightly different features?
         # Let's check feature names from the first model.
-        first_model = models['global_20']['buy']
+        first_model = models['eurusd_20']['buy']
         feats = first_model.feature_name_
         X = pdf[feats].fillna(0)
         

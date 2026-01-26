@@ -23,7 +23,26 @@ def train_global_model():
     trainer = TitanTrainer()
     df = trainer.load_data()
     
-    # 1. STRICT OOS CUTOFF (2018-2023)
+    # 1. ADD STATIONARY FEATURES (On The Fly)
+    # We must do this BEFORE OOS filtering to ensure the rolling window has data
+    # But wait, df is already loaded.
+    # 1920 bars = 20 days.
+    print("Engineering Stationary Features (Rolling 20-Day)...")
+    
+    # Check if columns exist (if dataset was updated), else calculate key dependencies
+    # avg_dur_5bps and vol_1h should exist in the loaded data.
+    
+    # We need to ensure we use Polars for speed
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps").rolling_mean(window_size=1920)).alias("_avg_dur_baseline"),
+        (pl.col("vol_1h").rolling_mean(window_size=1920)).alias("_vol_1h_baseline")
+    ])
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps") / (pl.col("_avg_dur_baseline") + 0.01)).alias("avg_dur_5bps_rel"),
+        (pl.col("vol_1h") / (pl.col("_vol_1h_baseline") + 0.01)).alias("vol_1h_rel")
+    ])
+    
+    # 2. STRICT OOS CUTOFF (2018-2023)
     cutoff = datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
     original_rows = len(df)
     df = df.filter(pl.col('timestamp') < cutoff)
@@ -31,13 +50,10 @@ def train_global_model():
     
     pdf = df.to_pandas()
     
-    # 2. Configuration (Single Global Model pair)
+    # 3. Configuration (Single Global Model pair)
     models_config = [
-        {"name": "global_20_buy",  "target": "buy_label_20"},
-        {"name": "global_20_sell", "target": "sell_label_20"},
-        # We can also try 10bps if we want, but let's focus on 20 first as valid alpha
-        {"name": "global_10_buy",  "target": "buy_label_10"}, 
-        {"name": "global_10_sell", "target": "sell_label_10"},
+        {"name": "global_stat_20_buy",  "target": "buy_label_20"}, # New Name: global_stat
+        {"name": "global_stat_20_sell", "target": "sell_label_20"}
     ]
     
     # Robust Params (Slightly more conservative to prevent overfitting given the noise)

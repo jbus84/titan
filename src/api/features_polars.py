@@ -266,6 +266,18 @@ def calculate_features_polars(pdf: pd.DataFrame) -> pd.DataFrame:
         (5.0 / atr_bps).alias("avg_dur_5bps"),
         (3.0 / atr_bps).alias("avg_dur_3bps")
     ])
+
+    # 12. STATIONARITY FEATURES (Relative Regimes - Phase 10)
+    # Rolling Baseline: 20 Days (15m bars * 4 * 24 * 20 = 1920)
+    # We use a long window to capture the "Regime Baseline".
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps").rolling_mean(window_size=1920)).alias("_avg_dur_baseline"),
+        (pl.col("vol_1h").rolling_mean(window_size=1920)).alias("_vol_1h_baseline")
+    ])
+    df = df.with_columns([
+        (pl.col("avg_dur_5bps") / (pl.col("_avg_dur_baseline") + 0.01)).alias("avg_dur_5bps_rel"),
+        (pl.col("vol_1h") / (pl.col("_vol_1h_baseline") + 0.01)).alias("vol_1h_rel")
+    ])
     
     # Cleanup
     output_df = df.to_pandas()

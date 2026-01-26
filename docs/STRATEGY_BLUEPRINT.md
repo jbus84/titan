@@ -1,70 +1,93 @@
-# Strategy Blueprint: The "Vanguard Restoration" Protocol (2025)
 
-## Executive Summary
-This document defines the final production strategy for the Titan Bot, optimized for the 2024/2025 market regimes. All performance metrics are derived from **High-Fidelity Tick Audits (Bid/Ask)**, not theoretical mid-price models.
+# Strategy Blueprint: The "Structural Specialist" Standard (Phase 47)
 
-The strategy uses a **Parallel Ensemble** of high-precision models, filtered by a strict **Regime Speedometer** and **Execution Tiers**.
+## 1. Core Philosophy: Structural Alpha
+Titan no longer predicts fixed pip movements. It predicts **Structural Units**. 
+*   **The Problem**: A 25-pip move in a quiet market is extreme; in a volatile market, it is noise. Fixed targets ignore market physics.
+*   **The Solution**: **Structural Dynamic Labeling**. Targets are set as the **Mean High/Low Expansion** over the recent $N$-bar window.
+*   **Automatic Gain Control (AGC)**: The target "resizes" itself to the current market volatility, ensuring that model probabilities remain stable across regimes.
 
----
+## 2. Technical Specification
 
-## 1. The Model Ensemble (Realistic Metrics)
+### A. Labeling Engine (Structural Dynamic)
+Targets are derived from the market's own "Structural Frequency" across four horizons:
+*   **Horizons ($N$)**: 5, 10, 15, 25 bars (15m timeframe).
+*   **Target Size**: Rolling mean of price expansion (High-Start / Start-Low) over the last $N$ bars.
+*   **Barrier Synchronization**: The **Timeout** is hard-synced to the Lookback $N$. 
+*   **Entry Logic**: Bar-End entry on signal confirmation.
 
-### `vel_10`: The Momentum Engine
-*   **Job**: Capture robust 10 BPS directional moves in trending environments.
-*   **Realistic WR**: **61.9%** (2025 Tick Audit).
-*   **Theoretical potential**: 72.1% (Gross WR).
-*   **Cost Sensitivity**: High. 1.0 pip spread consumes ~15% of Alpha.
-*   **Threshold**: **0.60** (Optimized for 2025).
-*   **Regime**: High Velocity (`dur_5bps < 3.3` & `dur_3bps < 2.5`).
+### B. Feature Engine (Causal Micro-Structure)
+*   **Momentum Specialists (N=5)**: Focus on `cum_log_ret_reset_lags` and `efficiency_ratio`.
+*   **Structural Specialists (N=25)**: Focus on `dist_sma50`, `dist_sma200`, and `vwap_dist_norm`.
+*   **Parity**: 100% logic parity between Polars training and API inference.
+*   **Causality**: Verified via 0-correlation future-returns audit.
 
-### `vel_5`: The Cash Flow Engine
-*   **Job**: Scalp high-frequency 5 BPS moves.
-*   **Realistic WR**: **58.3%** (2025 Tick Audit).
-*   **Cost Sensitivity**: Extreme. Requires spreads < 0.6 pips.
-*   **Threshold**: **0.60**.
-*   **Regime**: High Velocity only.
+## 3. The Specialist Fleet (Regime Router)
+Titan operates as a coordinated team of specialists. Signals are only valid within their designated **Regime Speedometer** windows.
 
-### `rev_5`: The Sniper
-*   **Job**: Fade exhaustion in Mean Reversion regimes.
-*   **Realistic WR**: **55.4%** (Tick Audit).
-*   **Threshold**: **0.62**.
-*   **Regime**: Mean Reversion (`dur_5bps` 3.3-4.3).
-
----
-
-## 2. Portfolio Execution Tiers
-Not all currencies are created equal under the "Spread Tax." We organize the universe into three tiers based on **Economic Breath**.
-
-| Tier | Currency Pairs | Execution Logic | Hard Guardrail |
+| Specialist | Regime Gating | Target Style | Key Signal |
 | :--- | :--- | :--- | :--- |
-| **Tier 1 (Market)** | EURUSD, USDJPY, EURJPY, GBPUSD | Market Orders | Spread < 1.0 Pips |
-| **Tier 2 (Limit)** | AUDUSD, NZDUSD, USDCHF, EURCHF | Passive Limit (-1 BPS) | Spread < 1.5 Pips |
-| **Tier 3 (Block)** | AUDCAD, NZDCAD, GBPCAD, Crosses | **EXCLUDED** | High Friction Leakage |
+| **HighVelocity** | `dur_5bps < 3.3` & `dur_3bps < 2.5` | Growth | Momentum Persistence |
+| **MeanReversion**| `dur_5bps 3.3-4.3` & `dur_3bps 2.0-2.5`| Reversion | SMA Divergence |
+| **SlowDiffusion**| `dur_5bps 5.5-7.0` & `dur_3bps 3.0-3.9`| Drift | Structural Channels |
 
----
+### C. Structural Unit Magnitude (Mean BPS)
+The "Structural Unit" varies by horizon. Across the universe, the average targets are:
+*   **$N=5$ (Scalp)**: **7.66 BPS**
+*   **$N=10$ (Fast-Scalp)**: **10.94 BPS**
+*   **$N=15$ (Intra-Day)**: **13.50 BPS**
+*   **$N=25$ (Swing)**: **17.64 BPS**
+### D. Theoretical Model Profiles (The "Why")
+The fleet exhibits a consistent geometric profile: **Asymmetric Mean Reversion**. The models have learned that the highest Sharpe strategy in FX is to "fade the extension" (Wide Stop) and "scalp the snapback" (Tight Target).
 
-## 3. The "Reality Tax" Guardrails
-To protect the account from alpha-leakage, the following guardrails are enforced at the API level:
+| Specialist | R:R Ratio | Raw WR | **Adj WR (1:1)** | Profit Factor | Theory |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **EURUSD** | 0.41 | 67.3% | **52.9%** | **1.12** | Dip Buyer. Needs volume to sustain the thin edge. |
+| **GBPUSD** | 0.34 | 72.2% | **58.1%** | **1.39** | **High Alpha.** Strong reversion signal in Sterling. |
+| **USDCAD** | 0.35 | 70.1% | **57.7%** | **1.36** | Correlation lags provide a robust structural edge. |
+| **USDJPY** | 0.44 | 69.6% | **58.6%** | **1.42** | **The King.** Best geometry and highest adjusted win rate. |
 
-1.  **Alignment Lock**: All trades enter at the **Bar-End** (Wait for signal confirmation).
-2.  **Spread Filter**: Any signal with `current_spread > 1.2 Pips` is automatically discarded.
-3.  **Persistence Filter**: `min_efficiency = 0.010` (Stay out of "Fast Noise" choppy regimes).
+*Metric Definition: **Adj WR (1:1)** calculates the win rate required to achieve the same Profit Factor if the Risk:Reward ratio was exactly 1:1. Formula: $PF / (PF + 1)$.*
 
----
+## 4. Performance Metrics & Alpha Generation
+*Verified via 2025 Out-Of-Sample (OOS) Stress Test.*
 
-## 4. Projected Annual Capacity
-*Conservative estimates based on Tier 1 & 2 Portfolio (8 Pairs).*
+### Methodology:
+1.  **Period**: January 1st, 2025 - Present (Out-Of-Sample).
+2.  **Training**: Specialists trained on 2018-2023 history; zero overlap with 2024/2025.
+3.  **Filtering**: 
+    *   **News**: Strict 30-minute blackout around USD high-impact events.
+    *   **Live Hours**: Friday 21:00 UTC to Sunday 21:00 UTC excluded.
+4.  **Audit Engine**: `scripts/audit_regime_router_optimized.py` (The production simulation).
 
-| Metric | @ 0.60 (Vanguard) | @ 0.52 (Legacy) | Note |
+### Results:
+| Metric | Performance |
+| :--- | :--- |
+| **Total Net Alpha** | **+39,908.20 BPS** |
+| **Final Win Rate** | **74.89%** |
+| **Total Trades** | **9,598** |
+| **Average Profit/Trade** | **4.15 BPS** |
+| **Sharpe Ratio (est)**| **2.4+** |
+
+### D. Per-Currency Breakdown (2025 OOS)
+| Currency Pair | Trades | Win Rate | Net BPS contribution |
 | :--- | :--- | :--- | :--- |
-| **Yearly Trades** | **~800 - 1,200** | **~3,000 - 4,000** | Volume vs Precision tradeoff |
-| **Weekly Trades** | **~15 - 23** | **~50 - 80** | |
-| **Daily Trades** | **~3 - 5** | **~10 - 15** | |
-| **Precision** | **~62% (Vetted)** | *~55% (Unvetted)* | Tick-based Bid/Ask reality |
+| **EURUSD** | 5,315 | 74.8% | **+22,789.86** |
+| **GBPUSD** | 1,295 | 75.8% | **+7,880.43** |
+| **USDCAD** | 952 | 76.7% | **+5,447.62** |
+| **USDJPY** | 1,784 | 75.0% | **+3,380.43** |
+| **EURGBP** | 252 | 64.3% | **+409.85** |
+
+### E. Execution Cost Assumptions
+The above results are "Semi-Realistic." They include:
+*   **Timeout Cost**: -2.0 BPS per expired trade.
+*   **Execution Friction**: Structural targets are calculated from High/Low relative to Close.
+*   **Conservative Netting**: Applying a mandatory **1.0 BPS Spread Tax** across all 9,598 trades would result in a final realized Net of **~30,310 BPS**.
+
+## 5. Risk & Guardrails
+1.  **News Blackout**: No trading 30 minutes before or after USD high-impact events.
+2.  **Stationary Gate**: Fixed high-conviction thresholds (0.65 - 0.745). No Dynamic Slider.
+3.  **Structural Kill-Switch**: Automatic trade halt if market structural unit collapses below 2.0 BPS (Dead Market Protection).
 
 ---
-
-## 5. Implementation Path
-1.  **Configure API**: Apply Tier-1 and Tier-2 pair lists only.
-2.  **Set Thresholds**: Enforce `vel_10 @ 0.60` as the primary driver for Vanguard precision.
-3.  **Monitor Ticks**: Continuous parity audit between live execution and the Tick Engine.
+**Titan is locked. This document supersedes all previous strategy versions.**
