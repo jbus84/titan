@@ -29,10 +29,8 @@ def audit_oos_full():
     
     # Define Models to Audit (Explicit BUY/SELL)
     model_configs = [
-        {'target': 'vel_20', 't': 0.52, 'tp': 20.0, 'sl': 20.0, 'regime': 'high_vel'},
-        {'target': 'vel_10', 't': 0.52, 'tp': 10.0, 'sl': 10.0, 'regime': 'high_vel'},
-        {'target': 'vel_5',  't': 0.52, 'tp': 5.0,  'sl': 5.0,  'regime': 'high_vel'},
-        {'target': 'rev_5',  't': 0.54, 'tp': 5.0,  'sl': 5.0,  'regime': 'mean_rev'}
+        {'target': 'global_20', 't': 0.52, 'tp': 20.0, 'sl': 20.0, 'regime': 'global'},
+        {'target': 'global_10', 't': 0.52, 'tp': 10.0, 'sl': 10.0, 'regime': 'global'},
     ]
     
     profitable_pairs = ['EURUSD', 'USDJPY', 'EURJPY', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDCHF', 'EURCHF']
@@ -42,8 +40,8 @@ def audit_oos_full():
     for m in model_configs:
         name = m['target']
         models[name] = {}
-        models[name]['buy'] = joblib.load(f"models/production_cascade/{name}_buy.joblib")
-        models[name]['sell'] = joblib.load(f"models/production_cascade/{name}_sell.joblib")
+        models[name]['buy'] = joblib.load(f"models/global_pivot/{name}_buy.joblib")
+        models[name]['sell'] = joblib.load(f"models/global_pivot/{name}_sell.joblib")
 
     # Pre-calculate features/probs for efficinecy? No, do per year to save memory if needed, but loading all is fine.
     
@@ -62,10 +60,8 @@ def audit_oos_full():
         
         # Calculate Probabilities
         # We need to do this for each model because they might use slightly different features?
-        # Actually in this architecture they use the same feature set mostly, but good to be safe.
-        # But wait, TitanTrainer has a fixed feature set.
         # Let's check feature names from the first model.
-        first_model = models['vel_20']['buy']
+        first_model = models['global_20']['buy']
         feats = first_model.feature_name_
         X = pdf[feats].fillna(0)
         
@@ -83,10 +79,20 @@ def audit_oos_full():
             name = m['target']
             
             # Regime Gate
+            # Regime Gate
             if m['regime'] == 'high_vel':
                 r_mask = (pdf['avg_dur_5bps'] <= 3.3) & (pdf['avg_dur_3bps'] <= 2.5)
-            else:
+            elif m['regime'] == 'mean_rev':
                 r_mask = (pdf['avg_dur_5bps'] > 3.3) & (pdf['avg_dur_5bps'] <= 4.3)
+            else: # Global = use the original logic? Or apply NO mask?
+                  # We should still apply the Regime Mask during EXECUTION to see if the global model works in the regime.
+                  # Or do we test it on EVERYTHING?
+                  # The prompt implies we want to see if the Global Model generalizes better.
+                  # Ideally, we still want to trade "High Velocity" setups, but using a model trained on everything.
+                  # Let's keep the High Velocity mask for execution, but the model is global.
+                  # Wait, if we trained on everything, maybe it finds opportunities outside high vel?
+                  # For fairness, let's Stick to the High Vel mask for now to compare apples to apples with vel_20.
+                  r_mask = (pdf['avg_dur_5bps'] <= 3.3) & (pdf['avg_dur_3bps'] <= 2.5)
             
             # Spread Gate (Low Spread only for 5bps, slightly looser for 20?)
             # Using standard 1.2 pip limit for now as per report guardrails
