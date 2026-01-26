@@ -23,8 +23,21 @@ def get_regime_mask(df_pd, regime_name):
 
 def train_production_cascade():
     print("=== PRODUCTION TRAINING: CASCADE ENSEMBLE ===")
+    print(">>> STRICT OOS MODE: Training Data < 2024-01-01 <<<")
+    from datetime import datetime, timezone
+    
     trainer = TitanTrainer()
     df = trainer.load_data()
+    
+    # ENFORCE OOS CUTOFF (Train on 2018-2023 only)
+    # Assuming timestamp is UTC. If naive, we might need to adjust, but usually it's timezone aware in this pipeline.
+    # We will use string comparison for safety if needed, or timestamp object.
+    # The pipeline uses UTC.
+    cutoff = datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    original_rows = len(df)
+    df = df.filter(pl.col('timestamp') < cutoff)
+    print(f"OOS Filter Applied: Dropped {original_rows - len(df):,} rows (2024+ data). Remaining: {len(df):,}")
+    
     pdf = df.to_pandas()
     
     # Configuration for the Ensemble
