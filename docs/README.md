@@ -1,17 +1,22 @@
+
 # Titan Documentation Hub
 
-This directory contains the definitive documentation for the high-performing **Titan Micro-Scalping** strategy (+8,433 BPS, 4.45 Sharpe).
+Welcome to the documentation for the **Titan Structural Specialist** trading system.
 
-## 🚀 Strategy & Execution
-*   **[STRATEGY_MICRO_SCALPING.md](STRATEGY_MICRO_SCALPING.md)**: The core logic of the 5 BPS Triple Barrier strategy. Includes execution rules, risk management, and limit order protocols.
-*   **[REGIME_SPECIFICATION.md](REGIME_SPECIFICATION.md)**: Defines identified market regimes (High Velocity, Mean Reversion, Chop) and targeted strategy parameters for each.
-*   **[MRM_SPECIFICATION.md](MRM_SPECIFICATION.md)**: Definitive guide to the MRM audit methodology, risk metrics, and tick-simulation protocol.
+## 1. The Strategy
+**[STRATEGY_BLUEPRINT.md](STRATEGY_BLUEPRINT.md)**  
+**The Source of Truth.** READ THIS FIRST.  
+Details the architecture, the +39,908 BPS performance, the Structural Target logic, and the Specialist Fleet.
 
-## 📊 Feature Intelligence
-*   **[FEATURE_DICTIONARY.md](FEATURE_DICTIONARY.md)**: Detailed breakdown of all 66 predictive signals, including session temporal flags, volatility shape metrics, and efficiency ratios.
+## 2. Technical Specifications
+**[REGIME_SPECIFICATION.md](REGIME_SPECIFICATION.md)**  
+Definitions of the `HighVelocity`, `MeanReversion`, and `SlowDiffusion` regimes used to route trades.
 
-## 🔍 Validation & Audits
-*   **Final MRM Report**: [MRM_20260123_181115_0d50aae5.md](../models/reports/MRM_20260123_181115_0d50aae5.md) - The record-breaking +8,433 BPS audit result.
+**[FEATURE_DICTIONARY.md](FEATURE_DICTIONARY.md)**  
+Definitions of the 66 causal features, ranked by their importance in the 2025 Structural Model ($N=25$).
 
-## 📚 Reference
-*   **[ref/FTMO_TERMS.txt](ref/FTMO_TERMS.txt)**: Raw text of the FTMO Challenge rules and conditions.
+**[MRM_SPECIFICATION.md](MRM_SPECIFICATION.md)**  
+(Model Risk Management). Protocols for audit, backtesting, and triple-barrier labeling.
+
+## 3. Legacy Docs
+*Note: Any documentation not listed above is considered deprecated as of Phase 53.*

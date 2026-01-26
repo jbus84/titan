@@ -18,10 +18,10 @@ The regimes are primarily defined by the **Survival Time** (number of 15m bars) 
 *   **Persistence**: 67 bars (~17 hours)
 *   **Dynamics**: Fast-moving trends with significant momentum.
 *   **Risk Profile**: High **Tail Risk** (-49 BPS CVaR). Extreme volatility can shake out tight stops.
-*   **Strategy**: **Trend Following**.
-    *   **TP**: 25 BPS
-    *   **SL**: 20 BPS (Wider to survive noise)
-    *   **Logic**: High RR (1.25) to capture extended runs.
+*   **Strategy**: **Structural Dip Buyer**.
+    *   **TP**: Dynamic (Mean Up-Move over 25 bars). ~14 BPS.
+    *   **SL**: Dynamic (Mean Down-Move over 25 bars). ~46 BPS.
+    *   **Logic**: Asymmetric Mean Reversion (0.35 R:R). Buys structural dips in strong momentum.
 
 ### Regime 2: Mean Reversion (The Fade)
 *   **Definition**: `avg_dur_5bps` [3.3 - 4.3] AND `avg_dur_3bps` [2.0 - 2.5]
@@ -30,18 +30,18 @@ The regimes are primarily defined by the **Survival Time** (number of 15m bars) 
 *   **Dynamics**: Exhaustion bursts. Market moves quickly but tends to revert immediately.
 *   **Edge**: Strongest consistent directional drift (-0.16 BPS over 5 bars).
 *   **Strategy**: **Contrarian Scalping**.
-    *   **TP**: 10 BPS
-    *   **SL**: 10 BPS
-    *   **Logic**: High-frequency fading of directional thrusts.
+    *   **TP**: Dynamic Structure ($N=25$).
+    *   **SL**: Dynamic Structure ($N=25$).
+    *   **Logic**: Fades extension.
 
 ### Regime 3: Slow Diffusion (Micro-Scalp)
 *   **Definition**: `avg_dur_5bps` [5.5 - 7.0] AND `avg_dur_3bps` [3.0 - 3.9]
 *   **Sample Count**: ~347,000
 *   **Persistence**: 22 bars (~5 hours)
 *   **Dynamics**: Low-intensity movement.
-*   **Strategy**: **Market-Neutral Scalping**.
-    *   **TP/SL**: 5 / 5
-    *   **Constraint**: Only trade if spreads are < 0.5 BPS. Friction will eat all alpha here.
+*   **Strategy**: **Drift Surfing**.
+    *   **TP/SL**: Dynamic ($N=10$ or $N=25$).
+    *   **Constraint**: Friction sensitive. Only trade if spreads are < 0.8 BPS.
 
 ### Regime 4: Sticky Chop (No-Trade Zone)
 *   **Definition**: `avg_dur_5bps > 7.0` OR `avg_dur_3bps > 4.0`
