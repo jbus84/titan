@@ -41,6 +41,10 @@ class TitanTrainer:
             'day_of_week', 'hour_of_day', 'rsi_7',
             'vwap_dist_norm', 'persistence_8', 'persistence_16',
             # Phase 35: Wave 2 Features
+            # Phase 76: Macro Features (Daily/Weekly Context)
+            'rsi_1d', 'atr_1d', 'dist_sma50_1d', 'dist_weekly_1d',
+            # Phase 85: Smart Features (Restored)
+            'vol_ratio_1d', 'efficiency_1d', 'wick_skew_1d', 'close_pos_1d',
             'vol_slope_1h', 'range_compression_ratio', 'efficiency_ratio_30m',
             'bars_since_high_2h', 'bars_since_low_2h', 'up_down_tick_ratio',
             'bars_since_spike'
@@ -64,6 +68,14 @@ class TitanTrainer:
                 continue
             try:
                 df = pl.read_parquet(f)
+                # Enforce consistent Timezone (UTC)
+                if df["timestamp"].dtype != pl.Datetime("ns", "UTC"):
+                    # If timezone naive, assume UTC. If different TZ, convert.
+                    if df["timestamp"].dtype == pl.Datetime("ns", None):
+                        df = df.with_columns(pl.col("timestamp").dt.replace_time_zone("UTC"))
+                    else:
+                        df = df.with_columns(pl.col("timestamp").dt.convert_time_zone("UTC"))
+
                 df = df.with_columns(pl.lit(pair_name).alias('pair'))
                 all_dfs.append(df)
             except Exception as e:

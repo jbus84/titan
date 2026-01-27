@@ -18,14 +18,26 @@ from datetime import datetime
 # Config
 TICK_ROOT = "/Users/danielfisher/repositories/forex-directional-forecasting/data/tick"
 OUTPUT_DIR = "data/ml/features_ohlc_realistic"
-PAIRS = ["USDJPY", "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", 
-         "EURGBP", "EURJPY", "EURCHF", "GBPCAD", "AUDCAD", "NZDCAD", "AUDNZD"]
+PAIRS = [
+    "EURUSD", "GBPUSD", "USDJPY", "USDCAD", "AUDUSD", "NZDUSD", "USDCHF", 
+    "EURGBP", "EURJPY", "GBPJPY", "EURCHF", "GBPCAD", "AUDCAD", "NZDCAD", "AUDNZD",
+    "XAUUSD", "XAGUSD", "XBRUSD"
+]
 BAR_INTERVAL = "15m"
 
 
 def build_ohlc_for_pair(pair: str) -> pl.DataFrame:
     """Build realistic OHLC from tick data for a single pair."""
-    tick_files = sorted(glob.glob(os.path.join(TICK_ROOT, pair, f"{pair}_*_ticks.parquet")))
+    # Handle HistData Aliases
+    search_pair = pair
+    if pair == 'XBRUSD': search_pair = 'BCOUSD'
+    
+    tick_files = sorted(glob.glob(os.path.join(TICK_ROOT, search_pair, f"{search_pair}_*_ticks.parquet")))
+    
+    # If no files found in external root, check local data/tick (Where we keep XBRUSD)
+    if not tick_files:
+        local_tick_root = "data/tick"
+        tick_files = sorted(glob.glob(os.path.join(local_tick_root, search_pair, f"{search_pair}_*_ticks.parquet")))
     
     if not tick_files:
         print(f"  No tick files found for {pair}")
@@ -341,6 +353,151 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
+def compute_macro_features(df_15m: pl.DataFrame) -> pl.DataFrame:
+    """
+    Compute Daily and Weekly macro features from 15m data.
+    Uses proper resampling and causal joining (join_asof backward).
+    """
+    # 1. Resample to Daily (1D)
+    # We use the LAST close of the day, etc.
+    df_daily = df_15m.group_by_dynamic(
+        "timestamp", 
+        every="1d", 
+        closed="left", 
+        label="left"
+    ).agg([
+        pl.col("open").first().alias("open_1d"),
+        pl.col("high").max().alias("high_1d"),
+        pl.col("low").min().alias("low_1d"),
+        pl.col("mid_close").last().alias("close_1d"),
+        pl.col("tick_count").sum().alias("vol_1d_raw")
+    ])
+    
+    # Check for sufficient data
+    if len(df_daily) < 20: 
+        return df_15m
+        
+    # 2. Compute Daily Features (RSI, ATR, Trend)
+    
+    # RSI-14 (Daily)
+    delta = df_daily["close_1d"].diff()
+    gain = pl.when(delta > 0).then(delta).otherwise(0)
+    loss = pl.when(delta < 0).then(-delta).otherwise(0)
+    
+    avg_gain = gain.rolling_mean(window_size=14)
+    avg_loss = loss.rolling_mean(window_size=14)
+    
+    rsi_1d = 100 - 100 / (1 + avg_gain / (avg_loss + 1e-10))
+    
+    # ATR-14 (Daily)
+    tr = pl.max_horizontal([
+        df_daily["high_1d"] - df_daily["low_1d"],
+        (df_daily["high_1d"] - df_daily["close_1d"].shift(1)).abs(),
+        (df_daily["low_1d"] - df_daily["close_1d"].shift(1)).abs()
+    ])
+    atr_1d = tr.rolling_mean(window_size=14)
+    
+    # ADX-14 (Daily)
+    # 1. Directional Movement (+DM, -DM)
+    high_diff = df_daily["high_1d"].diff()
+    low_diff = -df_daily["low_1d"].diff()
+    
+    p_dm = pl.when((high_diff > low_diff) & (high_diff > 0)).then(high_diff).otherwise(0.0)
+    m_dm = pl.when((low_diff > high_diff) & (low_diff > 0)).then(low_diff).otherwise(0.0)
+    
+    # 2. Smoothed DM and TR (Wilder's Smoothing approx with rolling mean)
+    p_dm_smooth = p_dm.rolling_mean(window_size=14)
+    m_dm_smooth = m_dm.rolling_mean(window_size=14)
+    atr_smooth = tr.rolling_mean(window_size=14)
+    
+    # 3. +DI and -DI
+    p_di = 100 * (p_dm_smooth / (atr_smooth + 1e-10))
+    m_di = 100 * (m_dm_smooth / (atr_smooth + 1e-10))
+    
+    # 4. DX and ADX
+    dx = 100 * ((p_di - m_di).abs() / (p_di + m_di + 1e-10))
+    adx_1d = dx.rolling_mean(window_size=14)
+    
+    # Daily Trend (SMA 50 Daily)
+    sma_50_1d = df_daily["close_1d"].rolling_mean(window_size=50)
+    dist_sma50_1d = (df_daily["close_1d"] - sma_50_1d) / sma_50_1d
+    
+    # Weekly Pivot (5-Day Rolling Mean approx)
+    pivot_weekly = df_daily["close_1d"].rolling_mean(window_size=5)
+    dist_weekly = (df_daily["close_1d"] - pivot_weekly) / pivot_weekly
+
+    # Phase 78: Smart Features Restoration
+    
+    # 1. Volume Ratio (vs 30-day Avg)
+    vol_ma_30 = df_daily["vol_1d_raw"].rolling_mean(window_size=30)
+    vol_ratio_1d = df_daily["vol_1d_raw"] / (vol_ma_30 + 1.0)
+    
+    # 2. Efficiency Ratio (Displacement / Range)
+    # High Efficiency = Strong Trend. Low Efficiency = Chop/Whipsaw.
+    range_1d = (df_daily["high_1d"] - df_daily["low_1d"])
+    disp_1d = (df_daily["close_1d"] - df_daily["open_1d"]).abs()
+    efficiency_1d = disp_1d / (range_1d + 1e-9)
+    
+    # 3. Wick Skew (Rejection imbalance)
+    # Upper Wick = High - Max(Open, Close)
+    # Lower Wick = Min(Open, Close) - Low
+    # Skew = Upper - Lower. Positive = Bearish Rejection. Negative = Bullish Rejection.
+    # Normalize by Range to make it unitless.
+    open_close_max = pl.max_horizontal(["open_1d", "close_1d"])
+    open_close_min = pl.min_horizontal(["open_1d", "close_1d"])
+    upper_wick = df_daily["high_1d"] - open_close_max
+    lower_wick = open_close_min - df_daily["low_1d"]
+    wick_skew_1d = (upper_wick - lower_wick) / (range_1d + 1e-9)
+    
+    # 4. Close Position (0..1)
+    close_pos_1d = (df_daily["close_1d"] - df_daily["low_1d"]) / (range_1d + 1e-9)
+    
+    # Assemble Daily Features
+    df_daily = df_daily.with_columns([
+        rsi_1d.alias("rsi_1d"),
+        atr_1d.alias("atr_1d"),
+        dist_sma50_1d.alias("dist_sma50_1d"),
+        dist_weekly.alias("dist_weekly_1d"),
+        vol_ratio_1d.alias("vol_ratio_1d"),
+        efficiency_1d.alias("efficiency_1d"),
+        wick_skew_1d.alias("wick_skew_1d"),
+        close_pos_1d.alias("close_pos_1d"),
+        adx_1d.alias("adx_1d")
+    ])
+    
+    # 3. Join back to 15m (Causal)
+    df_daily = df_daily.with_columns([
+        (pl.col("timestamp") + pl.duration(days=1)).dt.cast_time_unit("ns").dt.replace_time_zone("UTC")
+    ])
+    
+    df_macro = df_daily.select([
+        "timestamp", 
+        "rsi_1d", "atr_1d", "dist_sma50_1d", "dist_weekly_1d",
+        "vol_ratio_1d", "efficiency_1d", "wick_skew_1d", "close_pos_1d", "adx_1d"
+    ])
+    
+    # Ensure left side is also sorted (it should be) and aligned timezones
+    # The left side comes from Parquet which is usually ns.
+    
+    # Join
+    df_joined = df_15m.join_asof(df_macro, on="timestamp", strategy="backward")
+    
+    # 4. Fill Nulls (Initial period)
+    df_joined = df_joined.with_columns([
+        pl.col("rsi_1d").fill_null(50.0),
+        pl.col("atr_1d").fill_null(0.0),
+        pl.col("dist_sma50_1d").fill_null(0.0),
+        pl.col("dist_weekly_1d").fill_null(0.0),
+        pl.col("vol_ratio_1d").fill_null(1.0),
+        pl.col("efficiency_1d").fill_null(0.5),
+        pl.col("wick_skew_1d").fill_null(0.0),
+        pl.col("close_pos_1d").fill_null(0.5),
+        pl.col("adx_1d").fill_null(20.0)
+    ])
+    
+    return df_joined
+
+
 def main():
     """Process all pairs and save realistic OHLC data."""
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -349,6 +506,10 @@ def main():
     print(f"Output: {OUTPUT_DIR}")
     print(f"Pairs: {len(PAIRS)}")
     print("-" * 50)
+    
+
+    # Collection for Panel Processing
+    pair_dfs = {}
     
     for pair in PAIRS:
         print(f"\nProcessing {pair}...")
@@ -363,16 +524,83 @@ def main():
         # Compute features
         df = compute_features(df)
         
+        # Compute Macro Features (Phase 76)
+        df = compute_macro_features(df)
+        
         # Add pair column
         df = df.with_columns(pl.lit(pair).alias("pair"))
         
-        # Save
+        # Store for Panel Step
+        pair_dfs[pair] = df
+
+    # --- PHASE 89: IRS PANEL INTEGRATION ---
+    print("\nComputing IRS Global Signals (Panel Mode)...")
+    try:
+        from src.strategy.irs_generator import IRSGenerator
+        import pandas as pd
+        
+        # 1. Pivot Prices for IRS Generator
+        # We need a pandas DataFrame with DatetimeIndex and columns=Pair
+        # We extract 'mid_close' (or 'close') from the Polars DFs
+        
+        price_series = []
+        for pair, df in pair_dfs.items():
+            # Extract timestamp and close
+            p_df = df.select(["timestamp", "mid_close"]).to_pandas().set_index("timestamp")
+            p_df.columns = [pair] # Rename col to pair name
+            price_series.append(p_df)
+            
+        if price_series:
+            prices_df = pd.concat(price_series, axis=1).sort_index().ffill()
+            
+            # 2. Generate Signals
+            gen = IRSGenerator(z_window_days=20, timeframe_hours=0.25) # 15m bars = 0.25h
+            # Override targets to include ALL processed pairs if possible
+            # But IRSGenerator usually has a fixed target list. 
+            # We should ensure it computes Z-scores for available pairs in pair_map.
+            
+            # Note: generate_signals returns columns like '{pair}_Z'
+            signals = gen.generate_signals(prices_df)
+            
+            # 3. Inject back into Pair DFs
+            for pair in pair_dfs.keys():
+                z_col = f"{pair}_Z"
+                
+                if z_col in signals.columns:
+                    print(f"  Injecting IRS Feature for {pair}: {z_col}")
+                    
+                    # Extract Series
+                    sig_subset = signals[[z_col]].copy()
+                    sig_subset.index.name = "timestamp"
+                    sig_subset = sig_subset.reset_index()
+                    
+                    # Convert to Polars
+                    sig_pl = pl.from_pandas(sig_subset)
+                    
+                    # Ensure timezone consistency (Strip TZ to match pair_dfs which are likely UTC-aware->Parquet)
+                    # pair_dfs usually have ns timestamps. signals index likely ns.
+                    # We will join on timestamp.
+                    
+                    # Join
+                    pair_dfs[pair] = pair_dfs[pair].join(sig_pl, on="timestamp", how="left")
+                    
+                    # Fill nulls (start of history) with 0
+                    pair_dfs[pair] = pair_dfs[pair].with_columns(pl.col(z_col).fill_null(0.0))
+                else:
+                    print(f"  Warning: No IRS signal generated for {pair} (Not in target list?)")
+                    
+    except ImportError:
+        print("  Error: Could not import IRSGenerator. Integration skipped.")
+    except Exception as e:
+        print(f"  Error during IRS Integration: {e}")
+
+    # --- SAVE ---
+    print("\nSaving Feature Sets...")
+    for pair, df in pair_dfs.items():
         output_path = os.path.join(OUTPUT_DIR, f"{pair}_ohlc.parquet")
         df.write_parquet(output_path)
-        
         print(f"  Saved {len(df):,} bars to {output_path}")
-        print(f"  Date range: {df['timestamp'].min()} to {df['timestamp'].max()}")
-    
+
     print("\n" + "=" * 50)
     print("Done!")
 

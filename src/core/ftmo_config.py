@@ -45,6 +45,9 @@ SYMBOLS = {
     'AUDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
     'NZDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
     'AUDNZD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
+    'XAUUSD': {'type': 'METAL', 'contract_size': 100, 'digits': 3, 'tick_data': True},
+    'XAGUSD': {'type': 'METAL', 'contract_size': 5000, 'digits': 3, 'tick_data': True},
+    'XBRUSD': {'type': 'OIL', 'contract_size': 1000, 'digits': 2, 'tick_data': True},
 }
 
 # Correlation Groups (Base Currency)

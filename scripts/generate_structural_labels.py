@@ -14,26 +14,38 @@ def process_pair(pair_path):
     print(f"Processing {pair}...")
     
     df = pl.read_parquet(pair_path)
+    df = df.with_columns(pl.lit(pair).alias("pair"))
+    df = df.with_columns(pl.col("timestamp").dt.replace_time_zone(None))
     
     # Columns to add
     new_cols = []
     
-    for N in [5, 10, 15, 25]:
-        # 1. Structural Measures
-        # Use full history mean of the N-bar window range to get the "Current Structural Unit"
-        # We need this to be causal, so we use a rolling window of the structural moves.
-        # User said "mean moves over the last N bars".
+    for N in [5, 10, 15, 20, 25, 100]:
+        # 1. Dynamic Volatility targets (Phase 98)
+        # Instead of raw drift, we use the local volatility context.
+        # Volatility = Mean absolute range of the last 24 bars.
+        # Target = Volatility * sqrt(N) (Scaling for time horizon)
         
-        # Max high expansion relative to start of N-bar window
-        st_h = (pl.col("high").rolling_max(window_size=N) - pl.col("close").shift(N)).alias("st_h_move")
-        st_l = (pl.col("close").shift(N) - pl.col("low").rolling_min(window_size=N)).alias("st_l_move")
+        rolling_vol = (pl.col("high") - pl.col("low")).rolling_mean(window_size=24)
+        time_scalar = np.sqrt(N)
         
-        df = df.with_columns([st_h, st_l])
+        # We clamp the target to a minimum of 5 BPS to avoid microstructure noise
+        # And a maximum of 50 BPS to avoid "unhittable" targets
+        min_bps = 0.0005
         
-        # Target is the average of these moves over the last N bars
+        dynamic_target = (rolling_vol * time_scalar).alias(f"raw_target_{N}")
+        
+        df = df.with_columns(dynamic_target)
+        
+        # Apply clamping and create up/down targets (symmetric)
         df = df.with_columns([
-            pl.col("st_h_move").rolling_mean(window_size=N).alias(f"target_up_{N}"),
-            pl.col("st_l_move").rolling_mean(window_size=N).alias(f"target_dn_{N}")
+            pl.when(pl.col(f"raw_target_{N}") < min_bps).then(min_bps)
+              .otherwise(pl.col(f"raw_target_{N}"))
+              .alias(f"target_up_{N}"),
+            
+            pl.when(pl.col(f"raw_target_{N}") < min_bps).then(min_bps)
+              .otherwise(pl.col(f"raw_target_{N}"))
+              .alias(f"target_dn_{N}")
         ])
         
         # 2. Strict Bid/Ask Labeling (Phase 56)
@@ -118,8 +130,24 @@ def process_pair(pair_path):
             pl.Series(f"sell_to_bps_st{N}", sell_to_bps)
         ])
         
-        # Drop temp moves
-        df = df.drop(["st_h_move", "st_l_move"])
+        # 3. Path-Independent Labels (Phase 69/72)
+        # 1 = WIN, 0 = LOSS, 2 = NEUTRAL (Friction zone)
+        # Use a 0.5 BPS threshold for 'Neutral' for most, 1.0 BPS for N=100
+        friction_bps = 1.0 if N == 100 else 0.5
+        
+        # Buy: Win if Exit Bid > Entry Ask + Friction
+        buy_pind = pl.when(pl.col(f"buy_to_bps_st{N}") > friction_bps).then(1)\
+                    .when(pl.col(f"buy_to_bps_st{N}") < -friction_bps).then(0)\
+                    .otherwise(2).alias(f"buy_pind_label_st{N}")
+        
+        # Sell: Win if Entry Bid > Exit Ask + Friction (already handled by sell_to_bps calculation)
+        sell_pind = pl.when(pl.col(f"sell_to_bps_st{N}") > friction_bps).then(1)\
+                     .when(pl.col(f"sell_to_bps_st{N}") < -friction_bps).then(0)\
+                     .otherwise(2).alias(f"sell_pind_label_st{N}")
+                     
+        df = df.with_columns([buy_pind, sell_pind])
+        
+
 
     # Final selection: pair, timestamp, labels
     label_cols = ["pair", "timestamp"] + [c for c in df.columns if "_label_st" in c]

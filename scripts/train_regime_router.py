@@ -36,14 +36,16 @@ def train_regime_router():
     labels_df = pl.read_parquet("data/processed/structural_labels.parquet")
     df = df.join(labels_df, on=["pair", "timestamp"], how="left")
 
-    # 2. CONFIG: Structural Multi-Scale Fleet
-    # We use stN (Structural over N bars) where target size is dynamic
-    specialists = [
-        # Dynamic Horizons (5, 10, 15, 25)
-        {"pair": "EURUSD", "regime": "is_HighVelocity",  "target": 5,  "name": "eurusd_highvel_st5"},
-        {"pair": "EURUSD", "regime": "is_HighVelocity",  "target": 10, "name": "eurusd_highvel_st10"},
-        {"pair": "EURUSD", "regime": "is_HighVelocity",  "target": 15, "name": "eurusd_highvel_st15"},
-        {"pair": "EURUSD", "regime": "is_HighVelocity",  "target": 25, "name": "eurusd_highvel_st25"},
+    # 2. CONFIG: Phase 64 Specialist Fleet (8.0 BPS Minimum)
+    # DEFINITION (Macro Trend N=100 - Phase 76)
+    # Pair, RegimeColumn, TargetLookbackN
+    fleet_config = [
+        ("EURGBP", "is_MeanReversion", 100),
+        ("GBPUSD", "is_HighVelocity",  100),
+        ("EURUSD", "is_HighVelocity",  100),
+        ("USDJPY", "is_SlowDiffusion", 100),
+        ("USDCAD", "is_HighVelocity",  100),
+        ("USDCHF", "is_StickyChop",    100),
     ]
     
     # 3. STRICT OOS CUTOFF (2018-2023)
@@ -54,7 +56,7 @@ def train_regime_router():
     
     pdf = df.to_pandas()
     
-    # Robust Params (Conservative for Specialists - Lower Complexity)
+    # Robust Params (Conservative for Specialists - 3-Class Multiclass)
     params = {
         'objective': 'multiclass',
         'num_class': 3,
@@ -63,8 +65,8 @@ def train_regime_router():
         'n_jobs': -1,
         'seed': 42,
         'learning_rate': 0.05,
-        'num_leaves': 20, # Reduced from 31 to prevent overfitting on smaller samples
-        'feature_fraction': 0.7,
+        'num_leaves': 16, # Tightened to prevent over-fitting on small specialist clusters
+        'feature_fraction': 0.6,
         'bagging_fraction': 0.7,
         'bagging_freq': 5
     }
@@ -76,7 +78,11 @@ def train_regime_router():
     
     metadata = {}
     
-    for cfg in specialists:
+    for pair, regime, N in fleet_config:
+        cfg = {
+            "pair": pair, "regime": regime, "target": N, 
+            "name": f"{pair.lower()}_{regime.replace('is_', '').lower()}_st{N}"
+        }
         print(f"\nTraining Specialist: {cfg['name']}...")
         print(f"  - Pair:   {cfg['pair']}")
         print(f"  - Regime: {cfg['regime']}")
@@ -91,8 +97,8 @@ def train_regime_router():
             print(f"  WARNING: Not enough training data ({len(train_df)} rows). Skipping.")
             continue
             
-        target_col_buy = f"buy_label_st{cfg['target']}"
-        target_col_sell = f"sell_label_st{cfg['target']}"
+        target_col_buy = f"buy_pind_label_st{cfg['target']}"
+        target_col_sell = f"sell_pind_label_st{cfg['target']}"
         
         for side, target_col in [('buy', target_col_buy), ('sell', target_col_sell)]:
             model_name = f"{cfg['name']}_{side}"
