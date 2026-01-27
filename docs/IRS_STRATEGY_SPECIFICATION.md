@@ -48,10 +48,11 @@ Observation: The Index Gap does not trend. It oscillates around a structural mea
 ![Oscillator Validation](assets/irs/oscillator_validation.png)
 *Figure 2: The Index Gap (Purple) oscillates within a bounded range [-50, +50] Basis Points (BPS), while the Raw Price (Blue) trends indefinitely. This Stationarity is the source of the alpha.*
 
-### Visual Proof 2: The "Elastic Snap" Path
-By aggregating thousands of $Z > 2.0$ events, we observe the **Structural Snap-Back**. After a divergence reaches its theoretical limit, the average path is a steep return to fair value.
-![Snap-Back Event](assets/irs/snapback_event.png)
-*Figure 3: Event Study of 5,000+ signals. At T=0 (Trigger), the price consistently reverses (snaps back) towards the mean over the next 120 bars.*
+### Visual Proof 2: The "Elastic Snap" Anatomy
+By observing a single representative event, we can see the "Rubber Band" physics in action. As the price stretches away from the global anchor (The Stretch), the Z-Score rises to its elastic limit. Once the tension breaks, the price "snaps" back to the anchor (The Snap).
+
+![Elastic Snap Anatomy](assets/irs/snapback_anatomy.png)
+*Figure 3: Anatomy of an Elastic Snap (Representative Trade). The orange shaded region represents the "Stretch" (increasing divergence), while the green region represents the "Snap" (rapid reversion to the mean). The lower panel shows the IRS Z-Score peaking at the moment of maximum tension before collapsing back to zero.*
 
 ## 2.B. Mathematical Foundation (Stationarity Audit)
 Before trusting the "Ghost Price", we rigorously audited its statistical properties over 7 years (2018-2025). The results confirm the core thesis: **The Gap is Stationary, but Drifts.**
