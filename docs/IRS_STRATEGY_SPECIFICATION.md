@@ -48,11 +48,11 @@ Observation: The Index Gap does not trend. It oscillates around a structural mea
 ![Oscillator Validation](assets/irs/oscillator_validation.png)
 *Figure 2: The Index Gap (Purple) oscillates within a bounded range [-50, +50] Basis Points (BPS), while the Raw Price (Blue) trends indefinitely. This Stationarity is the source of the alpha.*
 
-### Visual Proof 2: The "Elastic Snap" Anatomy
-By observing a high-tension 2-sigma event, we can see the "Rubber Band" physics in action. As the price stretches away from the global anchor (The Stretch), the Z-Score rises beyond its elastic limit ($|Z| > 2.0$). Once the structural pressure is released, the price "snaps" back to the anchor—generating a profitable reversion as the Z-Score returns to zero.
+### Visual Proof 2: The 15-Minute Intraday Snap
+By observing a 15-minute intraday event, we can see how the strategy harvests local noise. The market price spikes away from the global anchor (The Stretch), pushing the 15m Z-Score to extreme structural tension ($|Z| > 3.0$ in this example). Because the global network remains stable, the price rapidly "snaps" back to equilibrium within a few hours.
 
-![Elastic Snap Anatomy](assets/irs/snapback_anatomy.png)
-*Figure 3: Anatomy of a Successful 2-Sigma Snap (Representative Trade). The orange shaded region represents the "Stretch" (increasing divergence), while the green region represents the "Snap" (profitable reversion to fair value). The example shows a $Z > 2.0$ Short signal where the price dropped ~18 Basis Points (BPS) as the network tension resolved.*
+![15-Minute Snap Anatomy](assets/irs/snapback_anatomy_15m.png)
+*Figure 3: Anatomy of a Successful 15-Minute Intraday Snap (EURGBP). This example illustrates a high-tension Short signal where the 15-minute price spiked over 3.0 standard deviations away from the global anchor before reverting for a ~13 Basis Points (BPS) profit. This high-velocity turnover is what drives the 15m timeframe's superior Total Alpha (+35,227 BPS).*
 
 ## 2.B. Mathematical Foundation (Stationarity Audit)
 Before trusting the "Ghost Price", we rigorously audited its statistical properties over 7 years (2018-2025). The results confirm the core thesis: **The Gap is Stationary, but Drifts.**
