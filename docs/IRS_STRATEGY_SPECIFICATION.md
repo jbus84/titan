@@ -24,6 +24,17 @@ If 95% of retail traders lose money, why is this safe?
     -   **4H Strategy (Macro)**: We harvest the **Patience Premium**. We hold for 10 days (Structure) while scalp-traders get shaken out by noise.
     -   **15m Strategy (Micro)**: We harvest the **Reaction Premium**. We use the 10-Day Truth to identify when a 1-hour spike is "Fake News." We fade the intraday hysteria with the confidence of the structural anchor. Retail chases the spike; we short it because the Anchor didn't move.
 
+### 1.C. The Multi-Asset Armor: Group of 11 (G11) Network (Phase 93)
+To further immunize the strategy against "Fiat Debasement" (the structural erosion of purchasing power), we expanded the index from a Foreign Exchange (FX) only Group of 8 (G8) basket to a **Group of 11 (G11)** network.
+
+-   **Objective**: Create a "Hard Asset + Energy" anchor to triangulate fiat value against "Real Goods."
+-   **Composition**: Inclusion of **Gold (Gold - XAU)**, **Silver (Silver - XAG)**, and **Brent Crude Oil (Brent - XBR)** as structural anchors.
+-   **Alpha Boost**: Audit results (2025-2026) show a **+272.6%** relative improvement in Alpha generation compared to a fiat-only baseline.
+-   **Economic Rationale**: The addition of the Energy Node (Brent) allows the system to distinguish between "Cost-Push Inflation" (energy-driven) and true structural currency weakness.
+
+![Multi-Asset Impact](assets/irs/irs_energy_comparison.png)
+*Figure 1: Multi-Asset Performance Audit. The Group of 11 (G11) Index (Green) significantly outperforms the Fiat-Only Group of 8 (G8) baseline. This proves that real-world price anchors are critical for currency valuation.*
+
 ## 2. Core Thesis: Network Equilibrium & The Ghost Price
 The FX market is not a collection of isolated pairs, but a **Global Liquidity Network**. In this network:
 1.  **Direct Observation**: The price you see on your terminal for EURGBP.
@@ -35,12 +46,12 @@ If the market were perfectly efficient at every millisecond, the *Market Price* 
 ### Visual Proof 1: The Stationary Oscillator
 Observation: The Index Gap does not trend. It oscillates around a structural mean, providing a bounded trade space that Random Walk price action lacks.
 ![Oscillator Validation](assets/irs/oscillator_validation.png)
-*Figure 1: The Index Gap (Purple) oscillates within a bounded range [-50, +50] Basis Points (BPS), while the Raw Price (Blue) trends indefinitely. This Stationarity is the source of the alpha.*
+*Figure 2: The Index Gap (Purple) oscillates within a bounded range [-50, +50] Basis Points (BPS), while the Raw Price (Blue) trends indefinitely. This Stationarity is the source of the alpha.*
 
 ### Visual Proof 2: The "Elastic Snap" Path
 By aggregating thousands of $Z > 2.0$ events, we observe the **Structural Snap-Back**. After a divergence reaches its theoretical limit, the average path is a steep return to fair value.
 ![Snap-Back Event](assets/irs/snapback_event.png)
-*Figure 2: Event Study of 5,000+ signals. At T=0 (Trigger), the price consistently reverses (snaps back) towards the mean over the next 120 bars.*
+*Figure 3: Event Study of 5,000+ signals. At T=0 (Trigger), the price consistently reverses (snaps back) towards the mean over the next 120 bars.*
 
 ## 2.B. Mathematical Foundation (Stationarity Audit)
 Before trusting the "Ghost Price", we rigorously audited its statistical properties over 7 years (2018-2025). The results confirm the core thesis: **The Gap is Stationary, but Drifts.**
@@ -61,6 +72,7 @@ Before trusting the "Ghost Price", we rigorously audited its statistical propert
 
 ### Visual Audit: Stationarity vs Drift
 ![Stationarity Audit](assets/irs/stationarity_audit.png)
+*Figure 4: Structural Stationarity Analysis (2018-2025). The Index Gap is statistically proven to be mean-reverting (Stationary), though it undergoes a slow 'Macro Drift' that we normalize using rolling 20-day Basis Points (BPS) windows.*
 
 ## 3. Step-by-Step Implementation
 
@@ -296,7 +308,7 @@ The "Secret Sauce" is the asymmetric Reward-to-Risk profile.
 *\*Average across GBPUSD, AUDUSD, EURGBP.*
 
 ![Multi-Pair Latency Audit](assets/irs/multi_pair_latency_audit.png)
-*Figure 6: Multi-Pair Latency Decay (2022-2025). The universal "5-Minute Rule" is confirmed for 15m scalping setups across all majors. 4H structural signals remain profitable even with a 1-hour execution delay.*
+*Figure 5: Multi-Pair Latency Decay (2022-2025). The universal "5-Minute Rule" is confirmed for 15-minute (15m) scalping setups across all major currencies. 4-hour (4H) structural signals remain robust even with a 1-hour execution delay.*
 
 > **Strategic Conclusion on Latency**:
 > 1.  **15m Horizon (Micro-Snap)**: Universal 5-minute limit. Execution must be immediate.
@@ -317,19 +329,8 @@ Why does the 15-Minute timeframe generate **5x more Alpha** (+35k vs +6k) despit
 > [!NOTE]
 > **Resolving the Paradox**: Even though the *Structural Gap* takes ~10 days to resolve (Metric 4A), we use the **15-Minute** chart for execution because price does not move in a straight line. The 15m algorithm treats the 10-day gap as a "Bias," scalping the hundreds of micro-corrections that happen along the path to equilibrium. We are using a microscope (15m) to execute a marathon (10-day) view.
 
-## 7. Multi-Asset Anchors (Phase 93: Gold, Silver, & Brent)
-To further immunize the strategy against "Fiat Debasement", we expanded the index basket to include **Gold (XAU)**, **Silver (XAG)**, and **Brent Oil (XBR)**.
 
-- **Objective**: Create a "Hard Asset + Energy" anchor to triangulate fiat value against Real Goods.
-- **Audit Results (2025-2026)**:
-    - **Relative Improvement**: **+272.6%** Alpha Generation.
-    - **Impact**: The addition of the Energy Node (Brent) drastically improved the system's ability to filter out "Cost-Push" inflation moves from "True" currency moves.
-    - **Visual Proof**: The Multi-Asset equity curve explodes upward relative to the Fiat-only baseline.
-    
-![Multi-Asset Impact](assets/irs/irs_energy_comparison.png)
-*Figure 4: The G11 Index (Green) significantly outperforms the Fiat-Only G8 Index (Blue). Including Oil (XBR) creates a robust hedge against energy-driven inflation.*
-
-## 8. Component Map
+## 7. Component Map
 - **Generator**: [`src/strategy/irs_generator.py`](./../src/strategy/irs_generator.py)
 - **Construction**: [`scripts/build_currency_indices.py`](./../scripts/build_currency_indices.py)
 - **Open-High-Low-Close (OHLC) Builder**: [`scripts/build_realistic_ohlc.py`](./../scripts/build_realistic_ohlc.py)
