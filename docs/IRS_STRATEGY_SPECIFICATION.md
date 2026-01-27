@@ -49,10 +49,10 @@ Observation: The Index Gap does not trend. It oscillates around a structural mea
 *Figure 2: The Index Gap (Purple) oscillates within a bounded range [-50, +50] Basis Points (BPS), while the Raw Price (Blue) trends indefinitely. This Stationarity is the source of the alpha.*
 
 ### Visual Proof 2: The "Elastic Snap" Anatomy
-By observing a single representative event, we can see the "Rubber Band" physics in action. As the price stretches away from the global anchor (The Stretch), the Z-Score rises to its elastic limit. Once the tension breaks, the price "snaps" back to the anchor (The Snap).
+By observing a high-tension 2-sigma event, we can see the "Rubber Band" physics in action. As the price stretches away from the global anchor (The Stretch), the Z-Score rises beyond its elastic limit ($|Z| > 2.0$). Once the structural pressure is released, the price "snaps" back to the anchor—generating a profitable reversion as the Z-Score returns to zero.
 
 ![Elastic Snap Anatomy](assets/irs/snapback_anatomy.png)
-*Figure 3: Anatomy of an Elastic Snap (Representative Trade). The orange shaded region represents the "Stretch" (increasing divergence), while the green region represents the "Snap" (rapid reversion to the mean). The lower panel shows the IRS Z-Score peaking at the moment of maximum tension before collapsing back to zero.*
+*Figure 3: Anatomy of a Successful 2-Sigma Snap (Representative Trade). The orange shaded region represents the "Stretch" (increasing divergence), while the green region represents the "Snap" (profitable reversion to fair value). The example shows a $Z > 2.0$ Short signal where the price dropped ~18 Basis Points (BPS) as the network tension resolved.*
 
 ## 2.B. Mathematical Foundation (Stationarity Audit)
 Before trusting the "Ghost Price", we rigorously audited its statistical properties over 7 years (2018-2025). The results confirm the core thesis: **The Gap is Stationary, but Drifts.**
@@ -168,7 +168,8 @@ To generate actionable signals, we convert the raw gap into a **Rolling Z-Score*
 1. **Window**: 20-Day rolling lookback (captures structural shifts while filtering noise).
 2. **De-meaning**: The gap is de-meaned to remove long-term structural offsets.
 3. **Calculation**: $Z = \frac{Gap - \mu_{rolling}}{\sigma_{rolling}}$
-4. **Assumption**: $Z$ follows a mean-reverting Gaussian-like distribution with hard physical limits at $|Z| > 3$.
+4. **Range**: Unlike probabilities (0 to 1), the Z-Score is **Infinite and Bi-directional**. It typically oscillates between $[-3.0, +3.0]$, representing standard deviations from the moving mean.
+5. **Assumption**: $Z$ follows a mean-reverting Gaussian-like distribution with hard physical limits at $|Z| > 3$.
 
 ### Step 4: Signal Generation (The "Rubber Band" Entry)
 - **Long Entry**: Triggered when $Z < -2.0$ (Pair is undervalued relative to its indices).
