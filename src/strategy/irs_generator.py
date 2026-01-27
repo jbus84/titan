@@ -61,6 +61,7 @@ class IRSGenerator:
         
         # 2. Geometric Mean Indices
         # Index(C) = exp(mean(ln(C/Other_i))) for all Other_i in basket
+        # Robust Logic (Phase 100): Use nanmean to handle missing components (e.g. Silver/Oil)
         indices = pd.DataFrame(index=prices_df.index)
         
         for c1 in active_curs:
@@ -71,7 +72,11 @@ class IRSGenerator:
                 rate = units[c1] / units[c2]
                 log_cross_rates.append(np.log(rate))
             
-            indices[f"{c1}_INDEX"] = np.exp(np.mean(log_cross_rates, axis=0))
+            # Use nanmean to avoid entire row failure if one component (Silver) is missing
+            # Convert list of Series to 2D array
+            rates_matrix = np.array([r.values for r in log_cross_rates])
+            mean_log = np.nanmean(rates_matrix, axis=0) # Axis 0 is component axis in this stacked array
+            indices[f"{c1}_INDEX"] = np.exp(mean_log)
             
         return indices
 
@@ -83,13 +88,16 @@ class IRSGenerator:
         indices = self.compute_indices(prices_df)
         signals = pd.DataFrame(index=prices_df.index)
         
-        # We only trade high-liquid and stationary targets identified in Phase 88
-        targets = ['EURGBP', 'GBPUSD', 'AUDUSD', 'EURJPY']
+        # Determine targets dynamically (Any pair we can map)
+        potential_targets = [p for p in prices_df.columns if p in self.pair_map]
         
-        for pair in targets:
-            if pair not in prices_df.columns: continue
-            
+        for pair in potential_targets:
             base, quote = self.pair_map[pair]
+            
+            # Skip if we couldn't build indices for base or quote
+            if f"{base}_INDEX" not in indices or f"{quote}_INDEX" not in indices:
+                continue
+                
             market_price = prices_df[pair]
             theory_price = indices[f"{base}_INDEX"] / indices[f"{quote}_INDEX"]
             

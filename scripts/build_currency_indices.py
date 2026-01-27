@@ -41,12 +41,15 @@ def build_currency_indices():
     if 'USDCAD' in pdf.columns: units['CAD'] = 1.0 / pdf['USDCAD']
     if 'USDCHF' in pdf.columns: units['CHF'] = 1.0 / pdf['USDCHF']
     if 'NZDUSD' in pdf.columns: units['NZD'] = pdf['NZDUSD']
+    if 'XAUUSD' in pdf.columns: units['XAU'] = pdf['XAUUSD']
+    if 'XAGUSD' in pdf.columns: units['XAG'] = pdf['XAGUSD']
+    if 'XBRUSD' in pdf.columns: units['XBR'] = pdf['XBRUSD']
     
     # Handle Crosses if missing direct USD pairs (though we have mostly USD pairs)
     if 'EURGBP' in pdf.columns and 'GBP' in units.columns and 'EUR' not in units.columns:
         units['EUR'] = pdf['EURGBP'] * units['GBP']
         
-    print(f"Currency units normalized to USD: {units.columns.tolist()}")
+    print(f"Currency units normalized to USD (G11 Basket): {units.columns.tolist()}")
     
     # 2. Build the Indices
     # A simple Index for a currency is its value relative to an equal-weighted basket of others.
@@ -66,7 +69,10 @@ def build_currency_indices():
             
         # Index is the geometric mean of all its cross rates
         # This is essentially the trade-weighted value if weights are equal
-        indices[f"{c1}_INDEX"] = np.exp(np.mean([np.log(r) for r in cross_rates], axis=0))
+        # Robust Phase 100: Use nanmean
+        rates_matrix = np.array([r.values for r in cross_rates])
+        mean_log = np.nanmean(np.log(rates_matrix), axis=0)
+        indices[f"{c1}_INDEX"] = np.exp(mean_log)
         
     # Normalize indices to 100 at start
     indices = (indices / indices.iloc[0]) * 100
