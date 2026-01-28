@@ -35,6 +35,16 @@ To further immunize the strategy against "Fiat Debasement" (the structural erosi
 ![Multi-Asset Impact](assets/irs/irs_energy_comparison.png)
 *Figure 1: Multi-Asset Performance Audit. The Group of 11 (G11) Index (Green) significantly outperforms the Fiat-Only Group of 8 (G8) baseline. This proves that real-world price anchors are critical for currency valuation.*
 
+### 1.D. Data Provenance & Logistics
+To ensure the integrity of the **Group of 11 (G11)** network, historical data is sourced through a standardized ingestion pipeline.
+
+- **Primary Source**: High-fidelity tick data (2018-2026).
+- **Processing Pipeline**: 
+    - Historical ticks are downloaded and converted to Open-High-Low-Close (OHLC) format using the `src.pipeline.download` module.
+    - Example (Silver): `python -m src.pipeline.download --pair XAGUSD --start 2018 --end 2026`
+- **Normalization**: All assets are converted to a common USD-denominator before geometric index calculation.
+- **Verification**: Data for all 11 nodes (including Gold - XAU, Silver - XAG, and Brent - XBR) has been audited for synchronicity to prevent signal lag in the "Global Truth" model.
+
 ## 2. Core Thesis: Network Equilibrium & The Ghost Price
 The FX market is not a collection of isolated pairs, but a **Global Liquidity Network**. In this network:
 1.  **Direct Observation**: The price you see on your terminal for EURGBP.
@@ -81,7 +91,7 @@ Before trusting the "Ghost Price", we rigorously audited its statistical propert
 The core innovation of Titan is the **G11 Global Asset Network**. Instead of valuing a currency against just one other currency (which is noisy), we value it against the *entire world*.
 
 #### A. The Topology
-We use an 11-node graph where every node is connected to every other node.
+We use a graph where every node is connected to every other node.
 - **Fiat Nodes (8)**: USD, EUR, GBP, JPY, AUD, CAD, CHF, NZD
 - **Commodity Nodes (3)**: Gold (XAU), Silver (XAG), Brent (XBR)
 
