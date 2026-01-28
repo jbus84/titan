@@ -36,24 +36,24 @@ To further immunize the strategy against "Fiat Debasement" (the structural erosi
 *Figure 1: Multi-Asset Performance Audit. The Group of 11 (G11) Index (Green) significantly outperforms the Fiat-Only Group of 8 (G8) baseline. This proves that real-world price anchors are critical for currency valuation.*
 
 ### 1.D. Data Provenance & Logistics (The Data Stack)
-To ensure the integrity of the **Group of 11 (G11)** network, the strategy utilizes a two-tier data architecture. All data is stored locally within the `titan` repository to minimize external dependencies.
+To ensure the integrity of the **Group of 11 (G11)** network, the strategy utilizes a cross-repository data architecture. 
 
 #### 1. Signal Generation Layer (OHLC Features)
-- **Path**: `/Users/danielfisher/repositories/titan/data/ml/features_ohlc_realistic/`
-- **Format**: `.parquet` (e.g., `XAGUSD_ohlc.parquet`)
-- **Nature**: High-fidelity 1-minute OHLC bars down-sampled to 15m/1H/4H for feature engineering.
-- **Role**: This data is used by the `IRSGenerator` to compute synthetic indices and Z-score signals.
+- **Primary Source**: `/Users/danielfisher/repositories/titan/data/ml/features_ohlc_realistic/`
+- **Transformation Engine**: `scripts/build_realistic_ohlc.py`
+- **Logic**: This script consumes raw tick data from the sibling repository (see below) and resamples it into **15-minute Realistic Bars**. These bars include separate bid/ask OHLC columns to prevent look-ahead bias and ensure accurate execution modeling (Entry at Close, Exit at Bid/Ask).
 
-#### 2. Execution Verification Layer (Raw Tick Stream)
-- **Path**: `/Users/danielfisher/repositories/titan/data/[pair]/` (e.g., `/Users/danielfisher/repositories/titan/data/eurusd/`)
-- **Format**: `.parquet` (e.g., `EURUSD_202501_ticks.parquet`)
-- **Nature**: Raw millisecond-stamped ticks representing the true bid/ask liquidity.
-- **Role**: This is the "Ground Truth" used for **Latency Sensitivity Audits**. It allows the system to verify if a signal generated on an OHLC close was actually executable at a specific price during the "Retail Grace Period."
+#### 2. Ground Truth Layer (Raw Tick Stream)
+- **Global Path**: `/Users/danielfisher/repositories/forex-directional-forecasting/data/tick/`
+- **Local Fallback (Priority Assets)**: `/Users/danielfisher/repositories/titan/data/tick/` (e.g., XBR/Oil) or `/Users/danielfisher/repositories/titan/data/[pair]/` (e.g., EURUSD).
+- **Format**: `.parquet` (Raw millisecond-stamped bid/ask ticks).
+- **Role**: This is the "Ground Truth" used for **Latency Sensitivity Audits**. Most historical tick evaluation remains in the sibling `forex-directional-forecasting` repository to keep the `titan` workspace nimble.
 
 #### 3. Ingestion Pipeline
-- **Command**: Historical data is downloaded and converted using the `src.pipeline.download` module.
+- **Download Utility**: Raw data is ingested via the sibling repository's `src.pipeline.download` module.
 - **Example (Silver)**: `python -m src.pipeline.download --pair XAGUSD --start 2018 --end 2026`
-- **Verification**: Data for all 11 nodes (including Gold - XAU, Silver - XAG, and Brent - XBR) has been audited for synchronicity to prevent signal lag in the "Global Truth" model.
+- **Processing Flow**: `HistData (Ticks) -> Sibling Repo (Raw Parquet) -> Titan Repo (Realistic OHLC Features)`. 
+- **Verification**: Data for all 11 nodes (including Gold - XAU, Silver - XAG, and Brent - XBR) has been audited for synchronicity to prevent signal lag.
 
 ## 2. Core Thesis: Network Equilibrium & The Ghost Price
 The FX market is not a collection of isolated pairs, but a **Global Liquidity Network**. In this network:
