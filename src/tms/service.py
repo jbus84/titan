@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 from .database import init_db, get_db_session
 from .models import Trade, TradeStatus
 from . import risk_monitor
+from src.core.risk_engine import RiskEngine
+import src.core.ftmo_config as cfg
 
 # Prediction API URL (default localhost:8000)
 PREDICTION_API_URL = os.getenv("PREDICTION_API_URL", "http://localhost:8000")
@@ -130,6 +132,17 @@ async def request_signal_deprecated(req: SignalRequest, db: Session = Depends(ge
             lot_size=0.0,
             allowed=False,
             reason=reason
+        )
+
+    # Clause 7.5.3: Block non-tradable anchors (e.g. Oil)
+    if not cfg.SYMBOLS.get(req.pair, {}).get('tradable', False):
+        return SignalResponse(
+            signal_id=str(uuid.uuid4()),
+            action=None,
+            probability=0.0,
+            lot_size=0.0,
+            allowed=False,
+            reason=f"Asset {req.pair} is a non-tradable structural anchor."
         )
 
     # 1. Check for EXPIRED trades (time limit) - close any that have exceeded 4 hours
@@ -288,7 +301,10 @@ async def request_signal_deprecated(req: SignalRequest, db: Session = Depends(ge
     # Determine signal direction
     api_signal = data.get("signal", "HOLD")
     print(f"DEBUG: {req.pair} Processing API Signal: {api_signal} (Max Prob: {max(buy_prob, sell_prob):.4f})")
-    LOT_SIZE = 0.05
+    
+    # DYNAMIC RISK NORMALIZATION (Phase 95)
+    LOT_SIZE = RiskEngine.get_lot_size(req.pair)
+    
     signal_id = str(uuid.uuid4())
     
     if api_signal == "BUY":

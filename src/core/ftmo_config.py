@@ -7,6 +7,12 @@ LEVERAGE_FX = 30.0          # 1:30 for Forex
 LEVERAGE_METAL = 20.0       # 1:20 for Gold
 COMMISSION_PER_LOT = 2.5    # $2.5 per lot per side ($5 round trip) -> 0.5 bps
 
+# Volatility Dampeners (Phase 95)
+# Used to reduce exposure for highly volatile assets
+VOL_DAMPENER_OIL = 0.5      # 50% sizing for Brent
+VOL_DAMPENER_METAL = 0.8    # 80% sizing for Gold/Silver
+VOL_DAMPENER_FX = 1.0       # 100% sizing for FX
+
 # Risk Rules (Hard Limits)
 MAX_DAILY_LOSS = 500.0      # 5% of Initial Balance (Equity-based, resets at midnight CE(S)T)
 MAX_TOTAL_LOSS = 1000.0     # 10% of Initial Balance (Fixed from starting)
@@ -31,23 +37,23 @@ TICK_ROOT = '/Users/danielfisher/repositories/forex-directional-forecasting/data
 # Full Portfolio Universe (14 FX Pairs)
 # All use Real Ticks from TICK_ROOT
 SYMBOLS = {
-    'EURUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'USDJPY': {'type': 'FX', 'contract_size': 100000, 'digits': 3, 'tick_data': True},
-    'GBPUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'AUDUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'NZDUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'USDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'USDCHF': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'EURGBP': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'EURJPY': {'type': 'FX', 'contract_size': 100000, 'digits': 3, 'tick_data': True},
-    'EURCHF': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'GBPCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'AUDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'NZDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'AUDNZD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True},
-    'XAUUSD': {'type': 'METAL', 'contract_size': 100, 'digits': 3, 'tick_data': True},
-    'XAGUSD': {'type': 'METAL', 'contract_size': 5000, 'digits': 3, 'tick_data': True},
-    'XBRUSD': {'type': 'OIL', 'contract_size': 1000, 'digits': 2, 'tick_data': True},
+    'EURUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'USDJPY': {'type': 'FX', 'contract_size': 100000, 'digits': 3, 'tick_data': True, 'tradable': True},
+    'GBPUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'AUDUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'NZDUSD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'USDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'USDCHF': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'EURGBP': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'EURJPY': {'type': 'FX', 'contract_size': 100000, 'digits': 3, 'tick_data': True, 'tradable': True},
+    'EURCHF': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'GBPCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'AUDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'NZDCAD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'AUDNZD': {'type': 'FX', 'contract_size': 100000, 'digits': 5, 'tick_data': True, 'tradable': True},
+    'XAUUSD': {'type': 'METAL', 'contract_size': 100, 'digits': 3, 'tick_data': True, 'tradable': True},
+    'XAGUSD': {'type': 'METAL', 'contract_size': 5000, 'digits': 3, 'tick_data': True, 'tradable': True},
+    'XBRUSD': {'type': 'OIL', 'contract_size': 1000, 'digits': 2, 'tick_data': True, 'tradable': False}, # Anchor Only
 }
 
 # Correlation Groups (Base Currency)
