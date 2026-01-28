@@ -357,8 +357,24 @@ Why does the 15-Minute timeframe generate **5x more Alpha** (+35k vs +6k) despit
 > **Resolving the Paradox**: Even though the *Structural Gap* takes ~10 days to resolve (Metric 4A), we use the **15-Minute** chart for execution because price does not move in a straight line. The 15m algorithm treats the 10-day gap as a "Bias," scalping the hundreds of micro-corrections that happen along the path to equilibrium. We are using a microscope (15m) to execute a marathon (10-day) view.
 
 
-## 7. Component Map
+## 7. Forensic Verification & Alpha Thesis
+
+The G11 Global Network's efficacy is verified through high-fidelity audits comparing the Network's solving logic (LSQ) against standard USD-anchored models.
+
+### A. The "Consensus Divergence" Edge
+A quantitative audit (2022–2026) reveals that while LSQ and USD models agree 99% of the time, the rare **Disagreement Windows** are exceptionally profitable.
+- **LSQ-Only Accuracy**: **71.6%** (Structural Reversion).
+- **USD-Only Accuracy**: **54.7%** (Higher Noise).
+- **Thesis**: The G11 Network operates as a **High-Fidelity Signal Gate**, filtering out local currency noise that pollutes direct USD legs.
+
+### B. Audit Scripts
+- **Residual Alpha Audit**: [`scripts/audit_irs_residual_alpha.py`](./../scripts/audit_irs_residual_alpha.py) - Measures the drift between LSQ and USD models.
+- **Conditional Reversion Test**: [`scripts/audit_conditional_reversion.py`](./../scripts/audit_conditional_reversion.py) - Quantifies the PnL of unique Network signals.
+- **Full Alpha Thesis**: [IRS Alpha Thesis](./../irs_alpha_thesis.md) (Internal Document).
+
+## 8. Component Map
 - **Generator**: [`src/strategy/irs_generator.py`](./../src/strategy/irs_generator.py)
+- **Risk Engine (Production)**: [`src/core/risk_engine.py`](./../src/core/risk_engine.py)
 - **Construction**: [`scripts/build_currency_indices.py`](./../scripts/build_currency_indices.py)
 - **Open-High-Low-Close (OHLC) Builder**: [`scripts/build_realistic_ohlc.py`](./../scripts/build_realistic_ohlc.py)
 - **Forensic Audit**: [`scripts/debug_irs_spike.py`](./../scripts/debug_irs_spike.py)
