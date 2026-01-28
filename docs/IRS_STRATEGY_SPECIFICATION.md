@@ -35,14 +35,24 @@ To further immunize the strategy against "Fiat Debasement" (the structural erosi
 ![Multi-Asset Impact](assets/irs/irs_energy_comparison.png)
 *Figure 1: Multi-Asset Performance Audit. The Group of 11 (G11) Index (Green) significantly outperforms the Fiat-Only Group of 8 (G8) baseline. This proves that real-world price anchors are critical for currency valuation.*
 
-### 1.D. Data Provenance & Logistics
-To ensure the integrity of the **Group of 11 (G11)** network, historical data is sourced through a standardized ingestion pipeline.
+### 1.D. Data Provenance & Logistics (The Data Stack)
+To ensure the integrity of the **Group of 11 (G11)** network, the strategy utilizes a two-tier data architecture. All data is stored locally within the `titan` repository to minimize external dependencies.
 
-- **Primary Source**: High-fidelity tick data (2018-2026).
-- **Processing Pipeline**: 
-    - Historical ticks are downloaded and converted to Open-High-Low-Close (OHLC) format using the `src.pipeline.download` module.
-    - Example (Silver): `python -m src.pipeline.download --pair XAGUSD --start 2018 --end 2026`
-- **Normalization**: All assets are converted to a common USD-denominator before geometric index calculation.
+#### 1. Signal Generation Layer (OHLC Features)
+- **Path**: `/Users/danielfisher/repositories/titan/data/ml/features_ohlc_realistic/`
+- **Format**: `.parquet` (e.g., `XAGUSD_ohlc.parquet`)
+- **Nature**: High-fidelity 1-minute OHLC bars down-sampled to 15m/1H/4H for feature engineering.
+- **Role**: This data is used by the `IRSGenerator` to compute synthetic indices and Z-score signals.
+
+#### 2. Execution Verification Layer (Raw Tick Stream)
+- **Path**: `/Users/danielfisher/repositories/titan/data/[pair]/` (e.g., `/Users/danielfisher/repositories/titan/data/eurusd/`)
+- **Format**: `.parquet` (e.g., `EURUSD_202501_ticks.parquet`)
+- **Nature**: Raw millisecond-stamped ticks representing the true bid/ask liquidity.
+- **Role**: This is the "Ground Truth" used for **Latency Sensitivity Audits**. It allows the system to verify if a signal generated on an OHLC close was actually executable at a specific price during the "Retail Grace Period."
+
+#### 3. Ingestion Pipeline
+- **Command**: Historical data is downloaded and converted using the `src.pipeline.download` module.
+- **Example (Silver)**: `python -m src.pipeline.download --pair XAGUSD --start 2018 --end 2026`
 - **Verification**: Data for all 11 nodes (including Gold - XAU, Silver - XAG, and Brent - XBR) has been audited for synchronicity to prevent signal lag in the "Global Truth" model.
 
 ## 2. Core Thesis: Network Equilibrium & The Ghost Price
