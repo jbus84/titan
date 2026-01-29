@@ -24,6 +24,10 @@ PAIRS = [
     "XAUUSD", "XAGUSD", "XBRUSD"
 ]
 BAR_INTERVAL = "15m"
+IRS_INDEX_MODE = "lsq"
+IRS_LOO_SCOPE = "usd_only"
+IRS_MIN_GAP_BPS = 25.0
+IRS_MAX_FFILL_BARS = 4
 
 
 def build_ohlc_for_pair(pair: str) -> pl.DataFrame:
@@ -551,10 +555,20 @@ def main():
             price_series.append(p_df)
             
         if price_series:
-            prices_df = pd.concat(price_series, axis=1).sort_index().ffill()
+            prices_df = pd.concat(price_series, axis=1).sort_index()
+            if IRS_MAX_FFILL_BARS is not None:
+                prices_df = prices_df.ffill(limit=IRS_MAX_FFILL_BARS)
+            else:
+                prices_df = prices_df.ffill()
             
             # 2. Generate Signals
-            gen = IRSGenerator(z_window_days=20, timeframe_hours=0.25) # 15m bars = 0.25h
+            gen = IRSGenerator(
+                z_window_days=20,
+                timeframe_hours=0.25, # 15m bars = 0.25h
+                index_mode=IRS_INDEX_MODE,
+                loo_scope=IRS_LOO_SCOPE,
+                min_gap_bps=IRS_MIN_GAP_BPS,
+            )
             # Override targets to include ALL processed pairs if possible
             # But IRSGenerator usually has a fixed target list. 
             # We should ensure it computes Z-scores for available pairs in pair_map.
@@ -564,13 +578,13 @@ def main():
             
             # 3. Inject back into Pair DFs
             for pair in pair_dfs.keys():
-                z_col = f"{pair}_Z"
+                pair_cols = [c for c in signals.columns if c.startswith(f"{pair}_")]
                 
-                if z_col in signals.columns:
-                    print(f"  Injecting IRS Feature for {pair}: {z_col}")
+                if pair_cols:
+                    print(f"  Injecting IRS Features for {pair}: {pair_cols}")
                     
                     # Extract Series
-                    sig_subset = signals[[z_col]].copy()
+                    sig_subset = signals[pair_cols].copy()
                     sig_subset.index.name = "timestamp"
                     sig_subset = sig_subset.reset_index()
                     
@@ -584,8 +598,6 @@ def main():
                     # Join
                     pair_dfs[pair] = pair_dfs[pair].join(sig_pl, on="timestamp", how="left")
                     
-                    # Fill nulls (start of history) with 0
-                    pair_dfs[pair] = pair_dfs[pair].with_columns(pl.col(z_col).fill_null(0.0))
                 else:
                     print(f"  Warning: No IRS signal generated for {pair} (Not in target list?)")
                     
