@@ -23,7 +23,7 @@ PAIRS = [
     "EURGBP", "EURJPY", "GBPJPY", "EURCHF", "GBPCAD", "AUDCAD", "NZDCAD", "AUDNZD",
     "XAUUSD", "XAGUSD", "XBRUSD"
 ]
-BAR_INTERVAL = "15m"
+BAR_INTERVAL = "1m"
 IRS_INDEX_MODE = "lsq"
 IRS_LOO_SCOPE = "usd_only"
 IRS_MIN_GAP_BPS = 25.0
@@ -136,16 +136,18 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     ])
 
     # Volatility features
+    # Volatility features (Windows scaled x15 for 1m data)
+    # 1h = 60 bars, 4h = 240 bars, 24h = 1440 bars
     df = df.with_columns([
-        (pl.col("ret_1").rolling_std(window_size=4) * 10000).alias("vol_1h"),
-        (pl.col("ret_1").rolling_std(window_size=16) * 10000).alias("vol_4h"),
-        (pl.col("ret_1").rolling_std(window_size=96) * 10000).alias("vol_24h"),
+        (pl.col("ret_1").rolling_std(window_size=60) * 10000).alias("vol_1h"),
+        (pl.col("ret_1").rolling_std(window_size=240) * 10000).alias("vol_4h"),
+        (pl.col("ret_1").rolling_std(window_size=1440) * 10000).alias("vol_24h"),
     ])
     
     # Momentum
     df = df.with_columns([
-        pl.col("mid_close").pct_change(n=4).alias("roc_1h"),
-        pl.col("mid_close").pct_change(n=16).alias("roc_4h"),
+        pl.col("mid_close").pct_change(n=60).alias("roc_1h"),
+        pl.col("mid_close").pct_change(n=240).alias("roc_4h"),
     ])
     
     # RSI
@@ -259,14 +261,14 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     ])
 
     # 13. WAVE 2 ADVANCED FEATURES
-    # A. Volatility Slope (1h)
+    # A. Volatility Slope (1h) - shift(60)
     df = df.with_columns([
-        ((pl.col("rv_15m") - pl.col("rv_15m").shift(4)) / (pl.col("rv_15m").shift(4) + 1e-6)).alias("vol_slope_1h")
+        ((pl.col("rv_15m") - pl.col("rv_15m").shift(60)) / (pl.col("rv_15m").shift(60) + 1e-6)).alias("vol_slope_1h")
     ])
 
-    # B. Range Compression (Current Range vs Median Range)
+    # B. Range Compression (Current Range vs Median Range) - 48*15 = 720
     df = df.with_columns([
-        (pl.col("range_1h") / (pl.col("range_1h").rolling_median(window_size=48).fill_null(strategy="forward") + 1e-9)).alias("range_compression_ratio")
+        (pl.col("range_1h") / (pl.col("range_1h").rolling_median(window_size=720).fill_null(strategy="forward") + 1e-9)).alias("range_compression_ratio")
     ])
 
     # C. Efficiency Ratio (30m)
@@ -295,9 +297,9 @@ def compute_features(df: pl.DataFrame) -> pl.DataFrame:
     ])
 
     # F. Time Since Vol Spike
-    # Spike = current rv_15m > 2.5x mean
+    # Spike = current rv_15m > 2.5x mean (96*15 = 1440)
     df = df.with_columns([
-        (pl.col("rv_15m") > (pl.col("rv_15m").rolling_mean(96) * 2.5)).cast(pl.Int32).alias("_is_spike")
+        (pl.col("rv_15m") > (pl.col("rv_15m").rolling_mean(1440) * 2.5)).cast(pl.Int32).alias("_is_spike")
     ])
     # Accumulate bars since last spike
     df = df.with_columns([
@@ -513,7 +515,7 @@ def main():
     
 
     # Collection for Panel Processing
-    pair_dfs = {}
+    # pair_dfs = {}  # REMOVED to avoid OOM
     
     for pair in PAIRS:
         print(f"\nProcessing {pair}...")
@@ -525,20 +527,39 @@ def main():
             print(f"  Skipping {pair}: No data")
             continue
         
+        
         # Compute features
-        df = compute_features(df)
+        # df = compute_features(df)
         
         # Compute Macro Features (Phase 76)
-        df = compute_macro_features(df)
+        # df = compute_macro_features(df)
         
         # Add pair column
         df = df.with_columns(pl.lit(pair).alias("pair"))
         
-        # Store for Panel Step
-        pair_dfs[pair] = df
+        # SAVE IMMEDIATELY (Avoid OOM)
+        output_path = os.path.join(OUTPUT_DIR, f"{pair}_ohlc.parquet")
+        df.write_parquet(output_path)
+        print(f"  Saved {len(df):,} bars to {output_path}")
+        
+        # Force cleanup
+        del df
+        import gc
+        gc.collect()
 
-    # --- PHASE 89: IRS PANEL INTEGRATION ---
-    print("\nComputing IRS Global Signals (Panel Mode)...")
+    # --- PHASE 89: IRS PANEL INTEGRATION (SKIPPED FOR 1M BUILD) ---
+    # Running IRS LSQ on 1-minute data across 20 years is extremely heavy (10M+ rows).
+    # Since we are building component data for resampling, we skip the immediate panel step.
+    print("\nSkipping IRS Global Signals (Panel Mode) for 1m Resolution.")
+    # Downstream processes should resample to 15m before running IRS logic.
+    
+    # print("\nComputing IRS Global Signals (Panel Mode)...")
+    # try: 
+    #   ... (SKIP) ... 
+    
+    pass 
+
+    """
     try:
         from src.strategy.irs_generator import IRSGenerator
         import pandas as pd
@@ -564,7 +585,12 @@ def main():
             # 2. Generate Signals
             gen = IRSGenerator(
                 z_window_days=20,
-                timeframe_hours=0.25, # 15m bars = 0.25h
+                timeframe_hours=0.25, # Note: IRS Generator still set to 15m (0.25) logic - might need adjustment or resampling?
+                # Actually, if we pass 1m data to IRSGenerator, it might treat it as 1m bars. 
+                # This could be slow. But requested is just "build 1m data".
+                # For now let's skip IRS panel integration for 1m or accept it runs on 1m.
+                # User said "Assume we will be able to resample this up".
+                # So we probably shouldn't run IRS gen here on 1m if it's slow.
                 index_mode=IRS_INDEX_MODE,
                 loo_scope=IRS_LOO_SCOPE,
                 min_gap_bps=IRS_MIN_GAP_BPS,
@@ -605,13 +631,14 @@ def main():
         print("  Error: Could not import IRSGenerator. Integration skipped.")
     except Exception as e:
         print(f"  Error during IRS Integration: {e}")
+    """
 
     # --- SAVE ---
-    print("\nSaving Feature Sets...")
-    for pair, df in pair_dfs.items():
-        output_path = os.path.join(OUTPUT_DIR, f"{pair}_ohlc.parquet")
-        df.write_parquet(output_path)
-        print(f"  Saved {len(df):,} bars to {output_path}")
+    # print("\nSaving Feature Sets...")
+    # for pair, df in pair_dfs.items():
+    #     output_path = os.path.join(OUTPUT_DIR, f"{pair}_ohlc.parquet")
+    #     df.write_parquet(output_path)
+    #     print(f"  Saved {len(df):,} bars to {output_path}")
 
     print("\n" + "=" * 50)
     print("Done!")

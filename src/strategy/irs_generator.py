@@ -14,6 +14,8 @@ class IRSGenerator:
     def __init__(
         self,
         z_window_days: float = 20.0,
+        z_window_bars: Optional[int] = None,
+        z_global_scale: Optional[float] = None,
         timeframe_hours: float = 4.0,
         index_mode: str = "usd_legs",
         loo_scope: str = "none",
@@ -23,8 +25,15 @@ class IRSGenerator:
         min_index_coverage: float = 0.2,
         enforce_common_data: bool = True,
         coverage_warn: float = 0.4,
+        threshold_mode: str = "fixed",
+        target_tail_pct: float = 4.55,
+        threshold_window_bars: Optional[int] = None,
     ):
-        self.z_window = int((z_window_days * 24) / timeframe_hours)
+        if z_window_bars is not None:
+            self.z_window = max(1, int(z_window_bars))
+        else:
+            self.z_window = int((z_window_days * 24) / timeframe_hours)
+        self.z_global_scale = z_global_scale
         self.tf_hours = timeframe_hours
         self.index_mode = index_mode
         self.loo_scope = loo_scope
@@ -34,6 +43,9 @@ class IRSGenerator:
         self.min_index_coverage = min_index_coverage
         self.enforce_common_data = enforce_common_data
         self.coverage_warn = coverage_warn
+        self.threshold_mode = threshold_mode
+        self.target_tail_pct = target_tail_pct
+        self.threshold_window_bars = threshold_window_bars
         self.currencies = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'NZD', 'XAU', 'XAG', 'XBR']
         self.pair_map = {
             'EURUSD': ('EUR', 'USD'),
@@ -170,21 +182,33 @@ class IRSGenerator:
             units[c] = np.nan
         units[anchor] = 1.0
 
-        for t in range(log_prices.shape[0]):
-            row = log_prices[t]
-            mask = np.isfinite(row)
-            if mask.sum() < n:
-                continue
-            A_t = A[mask]
-            b_t = row[mask]
-            try:
-                x, _, rank, _ = np.linalg.lstsq(A_t, b_t, rcond=None)
-            except np.linalg.LinAlgError:
-                continue
-            if rank < n:
-                continue
-            for c, idx in idx_map.items():
-                units.at[units.index[t], c] = float(np.exp(x[idx]))
+        if self.enforce_common_data:
+            full_mask = np.isfinite(log_prices).all(axis=1)
+            if full_mask.any():
+                try:
+                    A_pinv = np.linalg.pinv(A)
+                    b_full = log_prices[full_mask].T
+                    x_full = A_pinv @ b_full
+                    for c, idx in idx_map.items():
+                        units.loc[full_mask, c] = np.exp(x_full[idx])
+                except np.linalg.LinAlgError:
+                    pass
+        else:
+            for t in range(log_prices.shape[0]):
+                row = log_prices[t]
+                mask = np.isfinite(row)
+                if mask.sum() < n:
+                    continue
+                A_t = A[mask]
+                b_t = row[mask]
+                try:
+                    x, _, rank, _ = np.linalg.lstsq(A_t, b_t, rcond=None)
+                except np.linalg.LinAlgError:
+                    continue
+                if rank < n:
+                    continue
+                for c, idx in idx_map.items():
+                    units.at[units.index[t], c] = float(np.exp(x[idx]))
 
         return units, active_curs
 
@@ -292,6 +316,8 @@ class IRSGenerator:
             rolling_std = rolling_std.mask(rolling_std.abs() < self.min_std)
             
             z_score = (gap - rolling_mean) / rolling_std
+            if self.z_global_scale is not None and self.z_global_scale > 0:
+                z_score = z_score / self.z_global_scale
             signals[f"{pair}_Z"] = z_score
             signals[f"{pair}_GAP_BPS"] = gap_bps
             
@@ -301,8 +327,17 @@ class IRSGenerator:
                 valid_gap = gap_bps.abs() >= self.min_gap_bps
             else:
                 valid_gap = pd.Series(True, index=gap_bps.index)
-            signals.loc[(z_score > threshold) & valid_gap, f"{pair}_SIGNAL"] = -1 # Sell (Overvalued)
-            signals.loc[(z_score < -threshold) & valid_gap, f"{pair}_SIGNAL"] = 1 # Buy (Undervalued)
+            if self.threshold_mode == "target_tail":
+                window = self.threshold_window_bars or self.z_window
+                minp = max(1, window // 4)
+                abs_z = z_score.abs()
+                q = 1.0 - (self.target_tail_pct / 100.0)
+                thr = abs_z.rolling(window=window, min_periods=minp).quantile(q).shift(1)
+                thr = thr.fillna(threshold)
+            else:
+                thr = threshold
+            signals.loc[(z_score > thr) & valid_gap, f"{pair}_SIGNAL"] = -1 # Sell (Overvalued)
+            signals.loc[(z_score < -thr) & valid_gap, f"{pair}_SIGNAL"] = 1 # Buy (Undervalued)
 
         return signals
 
